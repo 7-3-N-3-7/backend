@@ -2488,7 +2488,7 @@ public final class FinanceFeature {
             );
         }
 
-        private static FinanceGitCommitDto toGitCommitDto(Map<String, Object> item) {
+        private static FinanceGitCommitDto toGitCommitDto(Map<String, ?> item) {
             return new FinanceGitCommitDto(
                     (String) item.get("commitHash"),
                     (String) item.get("fullHash"),

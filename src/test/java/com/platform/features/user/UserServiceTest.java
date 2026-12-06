@@ -225,6 +225,8 @@ class UserServiceTest {
         // SecurityConfig direct unit coverage
         SecurityConfig secCfg = new SecurityConfig();
         assertNotNull(secCfg.passwordEncoder());
+        SecurityConfig disabledSecCfg = new SecurityConfig(false);
+        assertNotNull(disabledSecCfg.passwordEncoder());
         ResourceHandlerRegistry resRegistry = mock(ResourceHandlerRegistry.class);
         ResourceHandlerRegistration resReg = mock(ResourceHandlerRegistration.class);
         when(resRegistry.addResourceHandler(anyString())).thenReturn(resReg);

@@ -168,8 +168,11 @@ public class ClinicPlatformServiceTest {
         Mockito.when(organisationRepository.findAll()).thenReturn(List.of(new Organisation("12345678", "Nordic Mind Clinic")));
         Assertions.assertEquals(1, controller.getOrganisations().getBody().size());
 
-        // Missing CVR throws 400
+        // Missing CVR throws 400 (both null payload and non-null payload with null/blank cvrNumber)
         Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(null));
+        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+        ));
         Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(
                 new TherapistOnboardingRequestDto(null, null, "   ", null, null, null, null, null, null, null, null, null, null, null)
         ));
@@ -272,6 +275,21 @@ public class ClinicPlatformServiceTest {
         Assertions.assertTrue(svcDto.isActive());
         Assertions.assertEquals(60, svcDto.durationMinutes());
 
+        // Cover payload == null in createService with onboarded therapist auth + nameDa fallback
+        Jwt therapistJwt = Jwt.withTokenValue("tok-svc")
+                .header("alg", "none")
+                .claim("sub", therapistUuid.toString())
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        Authentication therapistAuth = Mockito.mock(Authentication.class);
+        Mockito.when(therapistAuth.getPrincipal()).thenReturn(therapistJwt);
+        Assertions.assertNotNull(service.createService(null, therapistAuth));
+        Assertions.assertNotNull(service.createService(
+                new ServiceUpsertRequestDto(null, "Dansk Ydelse", null, null, null, null, null, null, null, null, null, null, providerId.toString(), orgId.toString()),
+                therapistAuth
+        ));
+
         Service svc = new Service();
         svc.setId(svcDto.id());
         svc.setName(svcDto.name());
@@ -308,6 +326,8 @@ public class ClinicPlatformServiceTest {
         ClientTherapistHandshake existingEntity = new ClientTherapistHandshake(
                 clientUuid, "Anna Jensen", therapistUuid, "Dr. Maja Holm", "Nordic Mind", "ACTIVE"
         );
+        existingEntity.setClientUuid(clientUuid);
+        existingEntity.setTherapistUuid(therapistUuid);
         existingEntity.setId(handshakeId);
         existingEntity.setGrantedAt(created.getBody().grantedAt());
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(existingEntity));

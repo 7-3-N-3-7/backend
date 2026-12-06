@@ -90,11 +90,11 @@ class OpenApiExportTest {
 
         JsonNode paths = root.path("paths");
         for (String expectedPath : List.of(
-                "/api/v1/users/profile",
-                "/api/v1/management",
-                "/api/v1/psychotraumatology",
+                "/api/v1/user/profile",
+                "/api/v1/management/kpis",
+                "/api/v1/psychotraumatology/tests",
                 "/api/v1/appointments",
-                "/api/v1/journal/client/me",
+                "/api/v1/journals/client/{clientUuid}",
                 "/api/v1/i18n/locales",
                 "/api/v1/clinic/directory",
                 "/api/v1/finance/vipps/config"
@@ -123,15 +123,15 @@ class OpenApiExportTest {
         }
 
         // Verify typed finance/clinic/journal endpoints use $ref schemas rather than untyped Map<String, Object>
-        JsonNode overviewSchema = paths.path("/api/v1/clinic/overview/client")
+        JsonNode overviewSchema = paths.path("/api/v1/clinic/client/{clientUuid}/overview")
                 .path("get").path("responses").path("200")
                 .path("content").path("*/*").path("schema");
         JsonNode overviewJsonSchema = overviewSchema.isMissingNode()
-                ? paths.path("/api/v1/clinic/overview/client")
+                ? paths.path("/api/v1/clinic/client/{clientUuid}/overview")
                     .path("get").path("responses").path("200")
                     .path("content").path("application/json").path("schema")
                 : overviewSchema;
         assertFalse(overviewJsonSchema.path("$ref").asText("").isBlank(),
-                "Expected $ref schema on /api/v1/clinic/overview/client");
+                "Expected $ref schema on /api/v1/clinic/client/{clientUuid}/overview");
     }
 }

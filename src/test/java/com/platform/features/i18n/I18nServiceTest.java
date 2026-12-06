@@ -256,6 +256,8 @@ public class I18nServiceTest {
         when(repository.findByLocale("nl")).thenReturn(Optional.of(dictWithMeta));
         i18nService.createOrUpdateLocale("nl", null, null, null, "da", false);
         Assertions.assertEquals(200, i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto("nl", null, null, null, null, false)).getStatusCode().value());
+        Assertions.assertThrows(DomainException.class, () -> i18nController.createOrUpdateLocale(null));
+        Assertions.assertThrows(DomainException.class, () -> i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto(null, null, null, null, null, null)));
         Assertions.assertEquals(200, i18nController.replaceRawTranslations("nl", new ReplaceTranslationsRequestDto(null)).getStatusCode().value());
 
         I18nDictionary existingNonBlankDict = new I18nDictionary("fr", "Français", "🇫🇷", true, new LinkedHashMap<>(Map.of("k1", "   ")));

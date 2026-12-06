@@ -2182,7 +2182,7 @@ public final class FinanceFeature {
                 if (payload.cardBrand() != null) instrumentPayload.put("cardBrand", payload.cardBrand());
             }
             String maskedInstrument = vippsPlugin.validateAndMaskInstrument(paymentMethod, instrumentPayload);
-            String currency = parseString(payload != null ? payload.currency() : null, "DKK");
+            String currency = parseString(payload.currency(), "DKK");
             String authorName = extractAuthorName(auth);
 
             String invoiceId;
@@ -2192,7 +2192,7 @@ public final class FinanceFeature {
             FinanceSubscriptionDto subscriptionDto = null;
 
             if ("CLIP_CARD".equals(spec.productType())) {
-                int clips = payload != null && payload.clips() != null ? payload.clips() : 5;
+                int clips = payload.clips() != null ? payload.clips() : 5;
                 Map<String, Object> invoice = killBillClient.createInvoiceAndCharge(
                         clientUuid, "Vipps Klippekort (" + clips + " klip)", spec.amount(), currency, true, null, authorName
                 );
@@ -2226,7 +2226,7 @@ public final class FinanceFeature {
 
             Map<String, Object> gatewayResult = vippsPlugin.executeGatewayPayment(
                     clientUuid, spec, paymentMethod, maskedInstrument, currency, subscriptionId,
-                    parseString(payload != null ? payload.phoneNumber() : null, null)
+                    parseString(payload.phoneNumber(), null)
             );
 
             String markdown = "- **Kill Bill OSGi Plugin:** `" + gatewayResult.get("bundleSymbolicName") + "`\n"

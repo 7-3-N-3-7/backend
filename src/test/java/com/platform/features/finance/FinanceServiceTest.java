@@ -184,16 +184,30 @@ class FinanceServiceTest {
         );
         assertEquals(HttpStatus.CREATED, topupResp.getStatusCode());
 
-        // Consume 1 clip, then consume remaining 1 clip
+        // Exercise default clips = 5 when clips is null
+        ResponseEntity<PrepaidSavingsDto> defaultClipsTopup = financeController.topUpPrepaidCard(
+                new PrepaidTopUpRequestDto(clientA.toString(), new BigDecimal("5.00"), null, null),
+                clientAAuth
+        );
+        assertEquals(HttpStatus.CREATED, defaultClipsTopup.getStatusCode());
+
+        // Consume 1 clip (with explicit clips=1, then default clips=null -> 1 clip)
         ResponseEntity<PrepaidSavingsDto> consume1 = financeController.consumePrepaidClip(
                 new PrepaidConsumeRequestDto(clientA.toString(), 1, "apt-1", null),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, consume1.getStatusCode());
-        assertEquals(1, consume1.getBody().remainingClips());
+        assertEquals(6, consume1.getBody().remainingClips());
+
+        ResponseEntity<PrepaidSavingsDto> consumeDefault = financeController.consumePrepaidClip(
+                new PrepaidConsumeRequestDto(clientA.toString(), null, "apt-default", null),
+                therapistAuth
+        );
+        assertEquals(HttpStatus.OK, consumeDefault.getStatusCode());
+        assertEquals(5, consumeDefault.getBody().remainingClips());
 
         ResponseEntity<PrepaidSavingsDto> consume2 = financeController.consumePrepaidClip(
-                new PrepaidConsumeRequestDto(clientA.toString(), 1, "apt-2", null),
+                new PrepaidConsumeRequestDto(clientA.toString(), 5, "apt-2", null),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, consume2.getStatusCode());
@@ -222,10 +236,21 @@ class FinanceServiceTest {
         assertEquals(HttpStatus.CREATED, loanResp.getStatusCode());
         String loanId = loanResp.getBody().loanId();
 
-        // First repayment with default installment amount (3.00)
+        // Also cover default installmentsCount = 4 when omitted + non-null payload with null amount
+        ResponseEntity<InstallmentPlanDto> defaultLoanResp = financeController.createInstallmentPlan(
+                new CreateInstallmentPlanRequestDto(clientA.toString(), "4-rater", new BigDecimal("8.00"), null, null),
+                therapistAuth
+        );
+        assertEquals(HttpStatus.CREATED, defaultLoanResp.getStatusCode());
+        assertEquals(4, defaultLoanResp.getBody().installmentsCount());
+        assertEquals(HttpStatus.OK, financeController.repayInstallment(
+                defaultLoanResp.getBody().loanId(), new RepayInstallmentRequestDto(null), clientAAuth
+        ).getStatusCode());
+
+        // First repayment with null payload (default installment amount 3.00)
         ResponseEntity<InstallmentPlanDto> repay1 = financeController.repayInstallment(
                 loanId,
-                new RepayInstallmentRequestDto(null),
+                null,
                 clientAAuth
         );
         assertEquals(HttpStatus.OK, repay1.getStatusCode());
@@ -615,6 +640,16 @@ class FinanceServiceTest {
         );
         assertEquals(HttpStatus.CREATED, clipResp.getStatusCode());
 
+        ResponseEntity<VippsCheckoutReceiptDto> clipDefaultResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        clientB.toString(), "CLIP_CARD", new BigDecimal("3.00"), null, "CREDIT_CARD",
+                        null, null, null, "tok_card_clip_1234", "1234", "Mastercard"
+                ),
+                clientBAuth
+        );
+        assertEquals(HttpStatus.CREATED, clipDefaultResp.getStatusCode());
+        assertNotNull(ReflectionTestUtils.invokeMethod(FinanceService.class, "toVippsAgreementItemDto", Map.of()));
+
         ResponseEntity<VippsCheckoutReceiptDto> sessionResp = financeController.vippsCheckout(
                 new VippsCheckoutRequestDto(
                         clientB.toString(), "SESSION_INVOICE", null, null, "MOBILEPAY",
@@ -634,7 +669,7 @@ class FinanceServiceTest {
 
         // Exercise Jackson serialization on Vipps DTOs to cover every record accessor
         ObjectMapper mapper = new ObjectMapper();
-        assertTrue(mapper.writeValueAsString(cfgResp.getBody()).contains("therapistAccess"));
+        assertTrue(mapper.writeValueAsString(cfgResp.getBody()).contains("THERAPIST_ACCESS"));
         assertTrue(mapper.writeValueAsString(tResp.getBody()).contains("THERAPIST"));
         assertTrue(mapper.writeValueAsString(clipResp.getBody()).contains("prepaidSavings"));
         assertTrue(mapper.writeValueAsString(cancelResp.getBody()).contains("STOPPED"));

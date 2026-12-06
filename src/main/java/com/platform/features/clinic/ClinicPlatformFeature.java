@@ -1603,9 +1603,6 @@ public final class ClinicPlatformFeature {
         @Transactional
         public ResponseEntity<ClientProfileDto> savePublicClientProfile(ClientProfileDto profileDto) {
             ClientProfile profile = toEntity(profileDto);
-            if (profile.getUserId() == null) {
-                profile.setUserId(UUID.randomUUID());
-            }
             Optional<ClientProfile> existing = clientProfileRepository.findByUserId(profile.getUserId());
             if (existing.isPresent()) {
                 ClientProfile current = existing.get();

@@ -2,6 +2,7 @@ package com.platform.features.clinic;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.core.BaseDomainCore.BaseRepository;
 import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.ErrorCode;
@@ -11,9 +12,11 @@ import com.platform.core.BaseWebCore.BaseController;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
 import com.platform.features.journal.JournalFeature.JournalEntry;
+import com.platform.features.journal.JournalFeature.JournalEntryDto;
 import com.platform.features.journal.JournalFeature.JournalPort;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
+import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTestDto;
 import com.platform.features.user.UserFeature.UserEntity;
 
 import jakarta.persistence.Column;
@@ -111,18 +114,18 @@ public final class ClinicPlatformFeature {
     public record ClientProfileDto(
             UUID id,
             UUID userId,
-            String fullName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String fullName,
             String dateOfBirth,
             String homeAddress,
             String postalCode,
             @JsonAlias("phone") String phoneNumber,
-            String email
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String email
     ) implements HasId {}
 
     public record OrganisationDto(
             UUID id,
-            String cvrNumber,
-            String name,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String cvrNumber,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
             String address,
             String postalCode,
             String phoneNumber,
@@ -153,6 +156,7 @@ public final class ClinicPlatformFeature {
             String displayName,
             UUID organisationId,
             String organisationName,
+            OrganisationDto organisation,
             String biography,
             String workingHoursJson,
             String videoMeetingUrl,
@@ -167,6 +171,7 @@ public final class ClinicPlatformFeature {
                     profile.getDisplayName(),
                     org != null ? org.getId() : null,
                     org != null ? org.getName() : null,
+                    org != null ? OrganisationDto.fromEntity(org) : null,
                     profile.getBiography(),
                     profile.getWorkingHoursJson(),
                     profile.getVideoMeetingUrl(),
@@ -180,9 +185,11 @@ public final class ClinicPlatformFeature {
             UUID id,
             UUID providerProfileId,
             UUID organisationId,
-            String name,
+            ProviderProfileDto provider,
+            OrganisationDto organisation,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
             String description,
-            Integer durationMinutes,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Integer durationMinutes,
             Double price,
             String location,
             String currency,
@@ -193,6 +200,8 @@ public final class ClinicPlatformFeature {
                     svc.getId(),
                     svc.getProvider() != null ? svc.getProvider().getId() : null,
                     svc.getOrganisation() != null ? svc.getOrganisation().getId() : null,
+                    svc.getProvider() != null ? ProviderProfileDto.fromEntity(svc.getProvider()) : null,
+                    svc.getOrganisation() != null ? OrganisationDto.fromEntity(svc.getOrganisation()) : null,
                     svc.getName(),
                     svc.getDescription(),
                     svc.getDurationMinutes(),
@@ -211,6 +220,7 @@ public final class ClinicPlatformFeature {
             UUID therapistUuid,
             String therapistName,
             String organisationName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"PENDING", "REQUESTED", "ACTIVE", "ACCEPTED", "TERMINATED", "REVOKED"})
             String status,
             LocalDateTime grantedAt,
             LocalDateTime revokedAt,
@@ -265,6 +275,185 @@ public final class ClinicPlatformFeature {
             String organisationName,
             String status
     ) implements HasId {}
+
+    public record TherapistOnboardingRequestDto(
+            String userUuid,
+            String displayName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String cvrNumber,
+            String organisationName,
+            String address,
+            String postalCode,
+            String phoneNumber,
+            String email,
+            String videoMeetingUrl,
+            String iban,
+            String currency,
+            String biography,
+            String bioDa,
+            String workingHoursJson
+    ) {}
+
+    public record ServiceUpsertRequestDto(
+            String name,
+            String nameDa,
+            String description,
+            String descriptionDa,
+            Integer durationMinutes,
+            Double price,
+            Double priceDkk,
+            String location,
+            String currency,
+            Boolean isActive,
+            String therapistUuid,
+            String userUuid,
+            String providerProfileId,
+            String organisationId
+    ) {}
+
+    public record DeleteServiceResponseDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID deletedId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int deletedCount
+    ) {}
+
+    public record HandshakeStatusUpdateRequestDto(
+            @Schema(allowableValues = {"PENDING", "REQUESTED", "ACTIVE", "ACCEPTED", "TERMINATED", "REVOKED"})
+            String status,
+            String validFrom,
+            String validTo,
+            String historyStartDate,
+            String historyEndDate,
+            String allowedBranches,
+            String customRestrictions,
+            String branchRestrictions
+    ) {}
+
+    public record MeUserContextDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID userUuid,
+            String username,
+            String fullName,
+            String email,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> roles,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean isTherapist,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean isAdmin,
+            ClientProfileDto clientProfile,
+            ProviderProfileDto providerProfile,
+            Boolean canCreateServices,
+            List<String> missingProfileFields
+    ) {}
+
+    public record ClinicDirectoryDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<OrganisationDto> organisations,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ProviderProfileDto> providers,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ServiceDto> services
+    ) {}
+
+    public record ClientOverviewAppointmentDto(
+            UUID id,
+            UUID clientUuid,
+            UUID therapistUuid,
+            String therapistName,
+            String organisationName,
+            String cvrNumber,
+            UUID serviceId,
+            String serviceName,
+            Double price,
+            String currency,
+            String location,
+            String videoMeetingUrl,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String title,
+            String status,
+            String gitCommitHash,
+            UUID journalEntryId
+    ) {}
+
+    public record ClientOverviewHandshakeDto(
+            UUID id,
+            UUID clientUuid,
+            UUID therapistUuid,
+            String therapistName,
+            String organisationName,
+            String cvrNumber,
+            @Schema(allowableValues = {"PENDING", "REQUESTED", "ACTIVE", "ACCEPTED", "TERMINATED", "REVOKED"})
+            String status,
+            LocalDateTime grantedAt,
+            LocalDateTime revokedAt,
+            LocalDate validFrom,
+            LocalDate validTo,
+            LocalDate historyStartDate,
+            LocalDate historyEndDate,
+            String allowedBranches,
+            List<String> allowedBranchesList,
+            String customRestrictions,
+            List<String> customRestrictionsList,
+            boolean isCurrentlyValid
+    ) {}
+
+    public record ClientOverviewDto(
+            ClientProfileDto clientProfile,
+            ProviderProfileDto providerProfile,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ClientOverviewAppointmentDto> appointments,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ClientOverviewHandshakeDto> handshakes,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<JournalEntryDto> journals,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<PsychotraumatologyTestDto> pcl5Tests,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ProviderProfileDto> providers,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ServiceDto> services
+    ) {}
+
+    public record TherapistOverviewAppointmentDto(
+            UUID id,
+            UUID clientUuid,
+            String clientName,
+            String clientPhone,
+            String clientEmail,
+            String clientAddress,
+            String clientPostalCode,
+            UUID therapistUuid,
+            UUID serviceId,
+            String serviceName,
+            String location,
+            String videoMeetingUrl,
+            Double price,
+            String currency,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String title,
+            String status,
+            String gitCommitHash,
+            UUID journalEntryId
+    ) {}
+
+    public record TherapistOverviewClientDto(
+            UUID uuid,
+            String name,
+            String dob,
+            String phone,
+            String email,
+            String address,
+            String postalCode,
+            UUID handshakeId,
+            String handshakeStatus,
+            String allowedBranches,
+            String customRestrictions,
+            String branchRestrictions,
+            Integer latestMood,
+            Integer latestPcl5Score,
+            String latestPcl5Severity,
+            String nextAppointment
+    ) {}
+
+    public record TherapistOverviewDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID therapistUuid,
+            ProviderProfileDto providerProfile,
+            ClientProfileDto clientProfile,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean canCreateServices,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<String> missingProfileFields,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<TherapistOverviewAppointmentDto> appointments,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Map<String, Integer> dailyCounts,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<TherapistOverviewClientDto> clients,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<ServiceDto> services
+    ) {}
 
     // =========================================================================
     // 2. JPA / MONGO ENTITIES (Implements Identifiable)
@@ -1051,7 +1240,7 @@ public final class ClinicPlatformFeature {
             );
         }
 
-        public Map<String, Object> getCurrentUserContext(Authentication auth) {
+        public MeUserContextDto getCurrentUserContext(Authentication auth) {
             Jwt jwt = extractJwt(auth);
             UUID userUuid = extractUserUuid(jwt);
             String username = extractClaim(jwt, "preferred_username", null);
@@ -1064,37 +1253,42 @@ public final class ClinicPlatformFeature {
             boolean isTherapist = roles.stream().anyMatch(r -> r.equalsIgnoreCase("therapist") || r.equalsIgnoreCase("ROLE_therapist"));
             boolean isAdmin = roles.stream().anyMatch(r -> r.equalsIgnoreCase("admin") || r.equalsIgnoreCase("ROLE_admin"));
 
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("userUuid", userUuid);
-            result.put("username", username);
-            result.put("fullName", clientProfile != null ? Objects.requireNonNullElse(clientProfile.getFullName(), fullName) : fullName);
-            result.put("email", clientProfile != null ? Objects.requireNonNullElse(clientProfile.getEmail(), email) : email);
-            result.put("roles", roles);
-            result.put("isTherapist", isTherapist);
-            result.put("isAdmin", isAdmin);
-            result.put("clientProfile", clientProfile);
-            result.put("providerProfile", providerProfile);
+            Boolean canCreateServices = null;
+            List<String> missingProfileFields = null;
             if (isTherapist) {
                 List<String> missing = getMissingProfileFields(providerProfile, null, clientProfile);
-                result.put("canCreateServices", missing.isEmpty());
-                result.put("missingProfileFields", missing);
+                canCreateServices = missing.isEmpty();
+                missingProfileFields = missing;
             }
-            return result;
+            return new MeUserContextDto(
+                    userUuid,
+                    username,
+                    clientProfile != null ? Objects.requireNonNullElse(clientProfile.getFullName(), fullName) : fullName,
+                    clientProfile != null ? Objects.requireNonNullElse(clientProfile.getEmail(), email) : email,
+                    roles,
+                    isTherapist,
+                    isAdmin,
+                    toDto(clientProfile),
+                    providerProfile != null ? ProviderProfileDto.fromEntity(providerProfile) : null,
+                    canCreateServices,
+                    missingProfileFields
+            );
         }
 
-        public Map<String, Object> getMarketplaceDirectory() {
-            List<Organisation> organisations = organisationRepository.findAll();
-            List<ProviderProfile> providers = providerProfileRepository.findAll();
-            List<Service> services = serviceRepository.findAll();
-
-            Map<String, Object> response = new LinkedHashMap<>();
-            response.put("organisations", organisations);
-            response.put("providers", providers);
-            response.put("services", services);
-            return response;
+        public ClinicDirectoryDto getMarketplaceDirectory() {
+            List<OrganisationDto> organisations = organisationRepository.findAll().stream()
+                    .map(OrganisationDto::fromEntity)
+                    .toList();
+            List<ProviderProfileDto> providers = providerProfileRepository.findAll().stream()
+                    .map(ProviderProfileDto::fromEntity)
+                    .toList();
+            List<ServiceDto> services = serviceRepository.findAll().stream()
+                    .map(ServiceDto::fromEntity)
+                    .toList();
+            return new ClinicDirectoryDto(organisations, providers, services);
         }
 
-        public Map<String, Object> getClientOverview(UUID clientUuid) {
+        public ClientOverviewDto getClientOverview(UUID clientUuid) {
             ClientProfile clientProfile = clientProfileRepository.findByUserId(clientUuid).orElse(null);
             ProviderProfile providerProfile = providerProfileRepository.findByUserUuid(clientUuid).orElse(null);
             List<ProviderProfile> allProviders = providerProfileRepository.findAll();
@@ -1111,19 +1305,10 @@ public final class ClinicPlatformFeature {
                     ? appointmentRepository.findByClientUuid(clientUuid)
                     : List.of();
 
-            List<Map<String, Object>> enrichedAppointments = new ArrayList<>();
+            List<ClientOverviewAppointmentDto> enrichedAppointments = new ArrayList<>();
             for (Appointment apt : rawAppointments) {
                 ProviderProfile tp = providerByUserUuid.get(apt.getTherapistUuid());
                 Service srv = apt.getServiceId() != null ? serviceById.get(apt.getServiceId()) : null;
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", apt.getId());
-                item.put("clientUuid", apt.getClientUuid());
-                item.put("therapistUuid", apt.getTherapistUuid());
-                item.put("therapistName", tp != null ? tp.getDisplayName() : null);
-                item.put("organisationName", tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getName() : null);
-                item.put("cvrNumber", tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getCvrNumber() : null);
-                item.put("serviceId", apt.getServiceId());
-                item.put("serviceName", srv != null ? srv.getName() : apt.getTitle());
                 String effectiveLocation = apt.getLocation();
                 if (effectiveLocation == null || effectiveLocation.isBlank()) {
                     effectiveLocation = srv != null ? srv.getLocation() : null;
@@ -1137,76 +1322,113 @@ public final class ClinicPlatformFeature {
                         effectiveLocation = "Online: " + videoMeetingUrl;
                     }
                 }
-                item.put("price", srv != null ? srv.getPrice() : null);
-                item.put("currency", srv != null ? srv.getCurrency() : (tp != null ? tp.getCurrency() : "DKK"));
-                item.put("location", effectiveLocation);
-                item.put("videoMeetingUrl", videoMeetingUrl);
-                item.put("startTime", apt.getStartTime());
-                item.put("endTime", apt.getEndTime());
-                item.put("title", apt.getTitle());
-                item.put("status", apt.getStatus());
-                item.put("gitCommitHash", apt.getGitCommitHash());
-                item.put("journalEntryId", apt.getJournalEntryId());
-                enrichedAppointments.add(item);
+                enrichedAppointments.add(new ClientOverviewAppointmentDto(
+                        apt.getId(),
+                        apt.getClientUuid(),
+                        apt.getTherapistUuid(),
+                        tp != null ? tp.getDisplayName() : null,
+                        tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getName() : null,
+                        tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getCvrNumber() : null,
+                        apt.getServiceId(),
+                        srv != null ? srv.getName() : apt.getTitle(),
+                        srv != null ? srv.getPrice() : null,
+                        srv != null ? srv.getCurrency() : (tp != null ? tp.getCurrency() : "DKK"),
+                        effectiveLocation,
+                        videoMeetingUrl,
+                        apt.getStartTime(),
+                        apt.getEndTime(),
+                        apt.getTitle(),
+                        apt.getStatus(),
+                        apt.getGitCommitHash(),
+                        apt.getJournalEntryId()
+                ));
             }
 
             List<ClientTherapistHandshake> rawHandshakes = handshakeRepository.findByClientUuid(clientUuid);
-            List<Map<String, Object>> enrichedHandshakes = new ArrayList<>();
+            List<ClientOverviewHandshakeDto> enrichedHandshakes = new ArrayList<>();
             for (ClientTherapistHandshake hs : rawHandshakes) {
                 ProviderProfile tp = providerByUserUuid.get(hs.getTherapistUuid());
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", hs.getId());
-                item.put("clientUuid", hs.getClientUuid());
-                item.put("therapistUuid", hs.getTherapistUuid());
-                item.put("therapistName", tp != null ? tp.getDisplayName() : hs.getTherapistName());
-                item.put("organisationName", tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getName() : hs.getOrganisationName());
-                item.put("cvrNumber", tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getCvrNumber() : null);
-                item.put("status", hs.getStatus());
-                item.put("grantedAt", hs.getGrantedAt());
-                item.put("revokedAt", hs.getRevokedAt());
-                item.put("validFrom", hs.getValidFrom());
-                item.put("validTo", hs.getValidTo());
-                item.put("historyStartDate", hs.getHistoryStartDate());
-                item.put("historyEndDate", hs.getHistoryEndDate());
-                item.put("allowedBranches", hs.getAllowedBranches());
-                item.put("allowedBranchesList", hs.getAllowedBranchesList());
-                item.put("customRestrictions", hs.getCustomRestrictions());
-                item.put("customRestrictionsList", hs.getCustomRestrictionsList());
-                item.put("isCurrentlyValid", hs.isCurrentlyValid());
-                enrichedHandshakes.add(item);
+                enrichedHandshakes.add(new ClientOverviewHandshakeDto(
+                        hs.getId(),
+                        hs.getClientUuid(),
+                        hs.getTherapistUuid(),
+                        tp != null ? tp.getDisplayName() : hs.getTherapistName(),
+                        tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getName() : hs.getOrganisationName(),
+                        tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getCvrNumber() : null,
+                        hs.getStatus(),
+                        hs.getGrantedAt(),
+                        hs.getRevokedAt(),
+                        hs.getValidFrom(),
+                        hs.getValidTo(),
+                        hs.getHistoryStartDate(),
+                        hs.getHistoryEndDate(),
+                        hs.getAllowedBranches(),
+                        hs.getAllowedBranchesList(),
+                        hs.getCustomRestrictions(),
+                        hs.getCustomRestrictionsList(),
+                        hs.isCurrentlyValid()
+                ));
             }
 
             List<JournalEntry> journals = journalEntryRepository != null
                     ? journalEntryRepository.findByClientUuidOrderByTimestampDesc(clientUuid)
                     : List.of();
+            List<JournalEntryDto> journalDtos = journals.stream()
+                    .map(e -> new JournalEntryDto(
+                            e.getId(),
+                            e.getTitle(),
+                            e.getContent(),
+                            e.getMoodRating(),
+                            e.getSharedWithTherapists(),
+                            e.getSharedTherapistUuids(),
+                            e.getClientUuid(),
+                            e.getAppointmentId(),
+                            e.getGitBranch(),
+                            e.getTimestamp(),
+                            e.getGitCommitHash()
+                    ))
+                    .toList();
 
             List<PsychotraumatologyTest> tests = psychotraumatologyTestRepository != null
                     ? psychotraumatologyTestRepository.findByClientUuid(clientUuid)
                     : List.of();
+            List<PsychotraumatologyTestDto> testDtos = tests.stream()
+                    .map(t -> new PsychotraumatologyTestDto(
+                            t.getId(),
+                            t.getClientUuid(),
+                            t.getTherapistUuid(),
+                            t.getTestType(),
+                            t.getScore(),
+                            t.getSeverity(),
+                            t.getAnswersJson(),
+                            t.getTimestamp()
+                    ))
+                    .toList();
 
-            List<Service> marketplaceServices = providerProfile == null
-                    ? allServices
-                    : allServices.stream()
-                            .filter(s -> !isTherapistService(s, providerProfile))
-                            .collect(Collectors.toList());
+            List<ServiceDto> marketplaceServices = (providerProfile == null
+                    ? allServices.stream()
+                    : allServices.stream().filter(s -> !isTherapistService(s, providerProfile)))
+                    .map(ServiceDto::fromEntity)
+                    .toList();
 
-            List<ProviderProfile> visibleProviders = allProviders.stream()
+            List<ProviderProfileDto> visibleProviders = allProviders.stream()
                     .filter(p -> p.getUserUuid() == null || !Objects.equals(clientUuid, p.getUserUuid()))
-                    .collect(Collectors.toList());
+                    .map(ProviderProfileDto::fromEntity)
+                    .toList();
 
-            Map<String, Object> response = new LinkedHashMap<>();
-            response.put("clientProfile", clientProfile);
-            response.put("providerProfile", providerProfile);
-            response.put("appointments", enrichedAppointments);
-            response.put("handshakes", enrichedHandshakes);
-            response.put("journals", journals);
-            response.put("pcl5Tests", tests);
-            response.put("providers", visibleProviders);
-            response.put("services", marketplaceServices);
-            return response;
+            return new ClientOverviewDto(
+                    toDto(clientProfile),
+                    providerProfile != null ? ProviderProfileDto.fromEntity(providerProfile) : null,
+                    enrichedAppointments,
+                    enrichedHandshakes,
+                    journalDtos,
+                    testDtos,
+                    visibleProviders,
+                    marketplaceServices
+            );
         }
 
-        public Map<String, Object> getTherapistOverview(UUID therapistUuid) {
+        public TherapistOverviewDto getTherapistOverview(UUID therapistUuid) {
             ProviderProfile provider = providerProfileRepository.findByUserUuid(therapistUuid).orElse(null);
 
             List<ClientProfile> allClients = clientProfileRepository.findAll();
@@ -1219,18 +1441,18 @@ public final class ClinicPlatformFeature {
                     .filter(s -> s.getId() != null)
                     .collect(Collectors.toMap(Service::getId, s -> s, (a, b) -> a));
 
-            List<Service> therapistServices = provider == null
-                    ? allServices
-                    : allServices.stream()
-                            .filter(s -> isTherapistService(s, provider))
-                            .collect(Collectors.toList());
+            List<ServiceDto> therapistServices = (provider == null
+                    ? allServices.stream()
+                    : allServices.stream().filter(s -> isTherapistService(s, provider)))
+                    .map(ServiceDto::fromEntity)
+                    .toList();
 
             List<Appointment> rawAppointments = appointmentRepository != null
                     ? appointmentRepository.findByTherapistUuid(therapistUuid)
                     : List.of();
 
             Map<String, Integer> dailyCounts = new LinkedHashMap<>();
-            List<Map<String, Object>> enrichedAppointments = new ArrayList<>();
+            List<TherapistOverviewAppointmentDto> enrichedAppointments = new ArrayList<>();
 
             for (Appointment apt : rawAppointments) {
                 if (!"CANCELLED".equalsIgnoreCase(apt.getStatus()) && apt.getStartTime() != null) {
@@ -1259,28 +1481,28 @@ public final class ClinicPlatformFeature {
                     }
                 }
 
-                Map<String, Object> item = new LinkedHashMap<>();
-                item.put("id", apt.getId());
-                item.put("clientUuid", apt.getClientUuid());
-                item.put("clientName", cp != null ? cp.getFullName() : null);
-                item.put("clientPhone", cp != null ? cp.getPhoneNumber() : null);
-                item.put("clientEmail", cp != null ? cp.getEmail() : null);
-                item.put("clientAddress", cp != null ? cp.getHomeAddress() : null);
-                item.put("clientPostalCode", cp != null ? cp.getPostalCode() : null);
-                item.put("therapistUuid", apt.getTherapistUuid());
-                item.put("serviceId", apt.getServiceId());
-                item.put("serviceName", srv != null ? srv.getName() : apt.getTitle());
-                item.put("location", effectiveLocation);
-                item.put("videoMeetingUrl", videoMeetingUrl);
-                item.put("price", srv != null ? srv.getPrice() : null);
-                item.put("currency", srv != null ? srv.getCurrency() : (provider != null ? provider.getCurrency() : "DKK"));
-                item.put("startTime", apt.getStartTime());
-                item.put("endTime", apt.getEndTime());
-                item.put("title", apt.getTitle());
-                item.put("status", apt.getStatus());
-                item.put("gitCommitHash", apt.getGitCommitHash());
-                item.put("journalEntryId", apt.getJournalEntryId());
-                enrichedAppointments.add(item);
+                enrichedAppointments.add(new TherapistOverviewAppointmentDto(
+                        apt.getId(),
+                        apt.getClientUuid(),
+                        cp != null ? cp.getFullName() : null,
+                        cp != null ? cp.getPhoneNumber() : null,
+                        cp != null ? cp.getEmail() : null,
+                        cp != null ? cp.getHomeAddress() : null,
+                        cp != null ? cp.getPostalCode() : null,
+                        apt.getTherapistUuid(),
+                        apt.getServiceId(),
+                        srv != null ? srv.getName() : apt.getTitle(),
+                        effectiveLocation,
+                        videoMeetingUrl,
+                        srv != null ? srv.getPrice() : null,
+                        srv != null ? srv.getCurrency() : (provider != null ? provider.getCurrency() : "DKK"),
+                        apt.getStartTime(),
+                        apt.getEndTime(),
+                        apt.getTitle(),
+                        apt.getStatus(),
+                        apt.getGitCommitHash(),
+                        apt.getJournalEntryId()
+                ));
             }
 
             List<ClientTherapistHandshake> handshakes = handshakeRepository.findByTherapistUuid(therapistUuid);
@@ -1290,7 +1512,7 @@ public final class ClinicPlatformFeature {
             rosterClientUuids.remove(null);
             rosterClientUuids.remove(therapistUuid);
 
-            List<Map<String, Object>> clientRoster = new ArrayList<>();
+            List<TherapistOverviewClientDto> clientRoster = new ArrayList<>();
             for (UUID cUuid : rosterClientUuids) {
                 ClientProfile cp = clientByUserId.get(cUuid);
                 Optional<ClientTherapistHandshake> hsOpt = handshakes.stream()
@@ -1331,40 +1553,40 @@ public final class ClinicPlatformFeature {
                         .sorted(Comparator.comparing(Appointment::getStartTime))
                         .findFirst();
 
-                Map<String, Object> cMap = new LinkedHashMap<>();
-                cMap.put("uuid", cUuid);
-                cMap.put("name", cp != null ? cp.getFullName() : hsOpt.map(ClientTherapistHandshake::getClientName).orElse(null));
-                cMap.put("dob", cp != null && cp.getDateOfBirth() != null ? cp.getDateOfBirth().toString() : null);
-                cMap.put("phone", cp != null ? cp.getPhoneNumber() : null);
-                cMap.put("email", cp != null ? cp.getEmail() : null);
-                cMap.put("address", cp != null ? cp.getHomeAddress() : null);
-                cMap.put("postalCode", cp != null ? cp.getPostalCode() : null);
-                cMap.put("handshakeId", hsOpt.map(ClientTherapistHandshake::getId).orElse(null));
-                cMap.put("handshakeStatus", hsOpt.map(ClientTherapistHandshake::getStatus).orElse("NONE"));
-                cMap.put("allowedBranches", hsOpt.map(ClientTherapistHandshake::getAllowedBranches).orElse(null));
-                cMap.put("customRestrictions", hsOpt.map(ClientTherapistHandshake::getCustomRestrictions).orElse(null));
-                cMap.put("branchRestrictions", hsOpt.map(ClientTherapistHandshake::getBranchRestrictions).orElse(null));
-                cMap.put("latestMood", latestMood);
-                cMap.put("latestPcl5Score", latestPcl5Score);
-                cMap.put("latestPcl5Severity", latestPcl5Severity);
-                cMap.put("nextAppointment", nextApt.map(a -> a.getStartTime().toString()).orElse(null));
-                clientRoster.add(cMap);
+                clientRoster.add(new TherapistOverviewClientDto(
+                        cUuid,
+                        cp != null ? cp.getFullName() : hsOpt.map(ClientTherapistHandshake::getClientName).orElse(null),
+                        cp != null && cp.getDateOfBirth() != null ? cp.getDateOfBirth().toString() : null,
+                        cp != null ? cp.getPhoneNumber() : null,
+                        cp != null ? cp.getEmail() : null,
+                        cp != null ? cp.getHomeAddress() : null,
+                        cp != null ? cp.getPostalCode() : null,
+                        hsOpt.map(ClientTherapistHandshake::getId).orElse(null),
+                        hsOpt.map(ClientTherapistHandshake::getStatus).orElse("NONE"),
+                        hsOpt.map(ClientTherapistHandshake::getAllowedBranches).orElse(null),
+                        hsOpt.map(ClientTherapistHandshake::getCustomRestrictions).orElse(null),
+                        hsOpt.map(ClientTherapistHandshake::getBranchRestrictions).orElse(null),
+                        latestMood,
+                        latestPcl5Score,
+                        latestPcl5Severity,
+                        nextApt.map(a -> a.getStartTime().toString()).orElse(null)
+                ));
             }
 
             ClientProfile therapistClientProfile = clientProfileRepository.findByUserId(therapistUuid).orElse(null);
             List<String> missingFields = getMissingProfileFields(provider, null, therapistClientProfile);
 
-            Map<String, Object> response = new LinkedHashMap<>();
-            response.put("therapistUuid", therapistUuid);
-            response.put("providerProfile", provider);
-            response.put("clientProfile", therapistClientProfile);
-            response.put("canCreateServices", missingFields.isEmpty());
-            response.put("missingProfileFields", missingFields);
-            response.put("appointments", enrichedAppointments);
-            response.put("dailyCounts", dailyCounts);
-            response.put("clients", clientRoster);
-            response.put("services", therapistServices);
-            return response;
+            return new TherapistOverviewDto(
+                    therapistUuid,
+                    provider != null ? ProviderProfileDto.fromEntity(provider) : null,
+                    toDto(therapistClientProfile),
+                    missingFields.isEmpty(),
+                    missingFields,
+                    enrichedAppointments,
+                    dailyCounts,
+                    clientRoster,
+                    therapistServices
+            );
         }
 
         private boolean isTherapistService(Service s, ProviderProfile provider) {
@@ -1379,7 +1601,8 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public ResponseEntity<ClientProfile> savePublicClientProfile(ClientProfile profile) {
+        public ResponseEntity<ClientProfileDto> savePublicClientProfile(ClientProfileDto profileDto) {
+            ClientProfile profile = toEntity(profileDto);
             if (profile.getUserId() == null) {
                 profile.setUserId(UUID.randomUUID());
             }
@@ -1392,9 +1615,9 @@ public final class ClinicPlatformFeature {
                 current.setPostalCode(profile.getPostalCode());
                 current.setPhoneNumber(profile.getPhoneNumber());
                 current.setEmail(profile.getEmail());
-                return ResponseEntity.ok(clientProfileRepository.save(current));
+                return ResponseEntity.ok(toDto(clientProfileRepository.save(current)));
             }
-            return ResponseEntity.status(HttpStatus.CREATED).body(clientProfileRepository.save(profile));
+            return ResponseEntity.status(HttpStatus.CREATED).body(toDto(clientProfileRepository.save(profile)));
         }
 
         public Optional<ClientProfile> getClientProfileByUserId(UUID userUuid) {
@@ -1406,9 +1629,9 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public ProviderProfile onboardTherapist(Map<String, String> payload, Authentication auth) {
-            String cvr = payload.getOrDefault("cvrNumber", "").trim();
-            String orgName = payload.getOrDefault("organisationName", "").trim();
+        public ProviderProfile onboardTherapist(TherapistOnboardingRequestDto payload, Authentication auth) {
+            String cvr = payload != null && payload.cvrNumber() != null ? payload.cvrNumber().trim() : "";
+            String orgName = payload != null && payload.organisationName() != null ? payload.organisationName().trim() : "";
             ErrorCode.BAD_REQUEST.require(!cvr.isEmpty(), "CVR number is required");
 
             Organisation organisation = organisationRepository.findByCvrNumber(cvr)
@@ -1420,35 +1643,35 @@ public final class ClinicPlatformFeature {
             if (!orgName.isEmpty()) {
                 organisation.setName(orgName);
             }
-            if (payload.containsKey("address") && payload.get("address") != null) {
-                organisation.setAddress(payload.get("address").trim());
+            if (payload.address() != null) {
+                organisation.setAddress(payload.address().trim());
             }
-            if (payload.containsKey("postalCode") && payload.get("postalCode") != null) {
-                organisation.setPostalCode(payload.get("postalCode").trim());
+            if (payload.postalCode() != null) {
+                organisation.setPostalCode(payload.postalCode().trim());
             }
-            if (payload.containsKey("phoneNumber") && payload.get("phoneNumber") != null) {
-                organisation.setPhoneNumber(payload.get("phoneNumber").trim());
+            if (payload.phoneNumber() != null) {
+                organisation.setPhoneNumber(payload.phoneNumber().trim());
             }
-            if (payload.containsKey("email") && payload.get("email") != null) {
-                organisation.setEmail(payload.get("email").trim());
+            if (payload.email() != null) {
+                organisation.setEmail(payload.email().trim());
             }
-            if (payload.containsKey("videoMeetingUrl") && payload.get("videoMeetingUrl") != null) {
-                organisation.setVideoMeetingUrl(payload.get("videoMeetingUrl").trim());
+            if (payload.videoMeetingUrl() != null) {
+                organisation.setVideoMeetingUrl(payload.videoMeetingUrl().trim());
             }
-            if (payload.containsKey("iban") && payload.get("iban") != null) {
-                organisation.setIban(payload.get("iban").trim());
+            if (payload.iban() != null) {
+                organisation.setIban(payload.iban().trim());
             }
-            if (payload.containsKey("currency") && payload.get("currency") != null && !payload.get("currency").isBlank()) {
+            if (payload.currency() != null && !payload.currency().isBlank()) {
                 try {
-                    organisation.setCurrency(payload.get("currency").trim());
+                    organisation.setCurrency(payload.currency().trim());
                 } catch (IllegalArgumentException e) {
-                    throw ErrorCode.BAD_REQUEST.toException("Invalid ISO 4217 currency code: " + payload.get("currency"));
+                    throw ErrorCode.BAD_REQUEST.toException("Invalid ISO 4217 currency code: " + payload.currency());
                 }
             }
             organisationRepository.save(organisation);
 
             UUID userUuid = null;
-            String rawUserUuid = payload.get("userUuid");
+            String rawUserUuid = payload.userUuid();
             if (rawUserUuid != null && !rawUserUuid.trim().isEmpty() && !"undefined".equalsIgnoreCase(rawUserUuid.trim()) && !"null".equalsIgnoreCase(rawUserUuid.trim())) {
                 try {
                     userUuid = UUID.fromString(rawUserUuid.trim());
@@ -1464,33 +1687,34 @@ public final class ClinicPlatformFeature {
             ProviderProfile profile = providerProfileRepository.findByUserUuid(userUuid)
                     .orElseGet(ProviderProfile::new);
             profile.setUserUuid(userUuid);
-            if (payload.containsKey("displayName")) {
-                profile.setDisplayName(payload.getOrDefault("displayName", ""));
+            if (payload.displayName() != null) {
+                profile.setDisplayName(payload.displayName());
             } else if (profile.getDisplayName() == null) {
                 profile.setDisplayName("");
             }
             profile.setOrganisation(organisation);
-            if (payload.containsKey("biography") || payload.containsKey("bioDa")) {
-                profile.setBiography(payload.getOrDefault("biography", payload.getOrDefault("bioDa", "")));
+            String requestedBio = payload.biography() != null ? payload.biography() : payload.bioDa();
+            if (requestedBio != null) {
+                profile.setBiography(requestedBio);
             } else if (profile.getBiography() == null) {
                 profile.setBiography("");
             }
-            if (payload.containsKey("workingHoursJson")) {
-                profile.setWorkingHoursJson(payload.getOrDefault("workingHoursJson", ""));
+            if (payload.workingHoursJson() != null) {
+                profile.setWorkingHoursJson(payload.workingHoursJson());
             } else if (profile.getWorkingHoursJson() == null) {
                 profile.setWorkingHoursJson("");
             }
-            if (payload.containsKey("videoMeetingUrl") && payload.get("videoMeetingUrl") != null) {
-                profile.setVideoMeetingUrl(payload.get("videoMeetingUrl").trim());
+            if (payload.videoMeetingUrl() != null) {
+                profile.setVideoMeetingUrl(payload.videoMeetingUrl().trim());
             } else if (profile.getVideoMeetingUrl() == null || profile.getVideoMeetingUrl().isBlank()) {
                 profile.setVideoMeetingUrl(organisation.getVideoMeetingUrl());
             }
-            if (payload.containsKey("iban") && payload.get("iban") != null) {
-                profile.setIban(payload.get("iban").trim());
+            if (payload.iban() != null) {
+                profile.setIban(payload.iban().trim());
             } else if (profile.getIban() == null || profile.getIban().isBlank()) {
                 profile.setIban(organisation.getIban());
             }
-            if (payload.containsKey("currency") && payload.get("currency") != null && !payload.get("currency").isBlank()) {
+            if (payload.currency() != null && !payload.currency().isBlank()) {
                 profile.setCurrency(organisation.getCurrency());
             }
 
@@ -1567,24 +1791,26 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public Service createService(Map<String, Object> payload, Authentication auth) {
-            String name = String.valueOf(payload.getOrDefault("name", payload.getOrDefault("nameDa", ""))).trim();
-            String description = String.valueOf(payload.getOrDefault("description", payload.getOrDefault("descriptionDa", ""))).trim();
-            String priceStr = String.valueOf(payload.getOrDefault("price", payload.getOrDefault("priceDkk", "0.0")));
-            int durationMinutes = Integer.parseInt(String.valueOf(payload.getOrDefault("durationMinutes", "60")));
-            double price = Double.parseDouble(priceStr);
-            String location = String.valueOf(payload.getOrDefault("location", "")).trim();
+        public Service createService(ServiceUpsertRequestDto payload, Authentication auth) {
+            String rawName = payload != null ? (payload.name() != null ? payload.name() : payload.nameDa()) : null;
+            String name = rawName != null ? rawName.trim() : "";
+            String rawDescription = payload != null ? (payload.description() != null ? payload.description() : payload.descriptionDa()) : null;
+            String description = rawDescription != null ? rawDescription.trim() : "";
+            int durationMinutes = payload != null && payload.durationMinutes() != null ? payload.durationMinutes() : 60;
+            Double rawPrice = payload != null ? (payload.price() != null ? payload.price() : payload.priceDkk()) : null;
+            double price = rawPrice != null ? rawPrice : 0.0;
+            String location = payload != null && payload.location() != null ? payload.location().trim() : "";
 
             UUID therapistUuid = null;
-            if (payload.get("therapistUuid") != null && !String.valueOf(payload.get("therapistUuid")).isBlank()) {
-                therapistUuid = UUID.fromString(payload.get("therapistUuid").toString().trim());
-            } else if (payload.get("userUuid") != null && !String.valueOf(payload.get("userUuid")).isBlank()) {
-                therapistUuid = UUID.fromString(payload.get("userUuid").toString().trim());
+            if (payload != null && payload.therapistUuid() != null && !payload.therapistUuid().isBlank()) {
+                therapistUuid = UUID.fromString(payload.therapistUuid().trim());
+            } else if (payload != null && payload.userUuid() != null && !payload.userUuid().isBlank()) {
+                therapistUuid = UUID.fromString(payload.userUuid().trim());
             }
 
             ProviderProfile provider = null;
-            if (payload.get("providerProfileId") != null && !String.valueOf(payload.get("providerProfileId")).isBlank()) {
-                UUID providerId = UUID.fromString(payload.get("providerProfileId").toString().trim());
+            if (payload != null && payload.providerProfileId() != null && !payload.providerProfileId().isBlank()) {
+                UUID providerId = UUID.fromString(payload.providerProfileId().trim());
                 provider = providerProfileRepository.findById(providerId).orElse(null);
                 if (provider != null && therapistUuid == null) {
                     therapistUuid = provider.getUserUuid();
@@ -1600,8 +1826,8 @@ public final class ClinicPlatformFeature {
             }
 
             Organisation organisation = null;
-            if (payload.get("organisationId") != null && !String.valueOf(payload.get("organisationId")).isBlank()) {
-                UUID orgId = UUID.fromString(payload.get("organisationId").toString().trim());
+            if (payload != null && payload.organisationId() != null && !payload.organisationId().isBlank()) {
+                UUID orgId = UUID.fromString(payload.organisationId().trim());
                 organisation = organisationRepository.findById(orgId).orElse(null);
             }
             if (organisation == null && provider != null && provider.getOrganisation() != null) {
@@ -1639,7 +1865,7 @@ public final class ClinicPlatformFeature {
                 service = new Service();
             }
 
-            String rawCurrency = payload.get("currency") != null ? String.valueOf(payload.get("currency")).trim() : null;
+            String rawCurrency = payload != null && payload.currency() != null ? payload.currency().trim() : null;
             if (rawCurrency == null || rawCurrency.isBlank()) {
                 rawCurrency = provider != null ? provider.getCurrency() : (organisation != null ? organisation.getCurrency() : "DKK");
             }
@@ -1662,24 +1888,21 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public Service updateService(UUID id, Map<String, Object> payload, Authentication auth) {
+        public Service updateService(UUID id, ServiceUpsertRequestDto payload, Authentication auth) {
             Service service = serviceRepository.findById(id)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Service not found"));
 
             UUID therapistUuid = null;
-            if (payload.get("therapistUuid") != null && !String.valueOf(payload.get("therapistUuid")).isBlank()) {
-                therapistUuid = UUID.fromString(payload.get("therapistUuid").toString().trim());
-            } else if (payload.get("userUuid") != null && !String.valueOf(payload.get("userUuid")).isBlank()) {
-                therapistUuid = UUID.fromString(payload.get("userUuid").toString().trim());
+            if (payload != null && payload.therapistUuid() != null && !payload.therapistUuid().isBlank()) {
+                therapistUuid = UUID.fromString(payload.therapistUuid().trim());
+            } else if (payload != null && payload.userUuid() != null && !payload.userUuid().isBlank()) {
+                therapistUuid = UUID.fromString(payload.userUuid().trim());
             }
 
             ProviderProfile provider = service.getProvider();
-            if (payload.containsKey("providerProfileId")) {
-                Object pIdObj = payload.get("providerProfileId");
-                if (pIdObj != null && !String.valueOf(pIdObj).isBlank()) {
-                    UUID providerId = UUID.fromString(String.valueOf(pIdObj).trim());
-                    provider = providerProfileRepository.findById(providerId).orElse(null);
-                }
+            if (payload != null && payload.providerProfileId() != null && !payload.providerProfileId().isBlank()) {
+                UUID providerId = UUID.fromString(payload.providerProfileId().trim());
+                provider = providerProfileRepository.findById(providerId).orElse(null);
             }
             if (provider != null && therapistUuid == null) {
                 therapistUuid = provider.getUserUuid();
@@ -1692,12 +1915,9 @@ public final class ClinicPlatformFeature {
             }
 
             Organisation organisation = service.getOrganisation();
-            if (payload.containsKey("organisationId")) {
-                Object oIdObj = payload.get("organisationId");
-                if (oIdObj != null && !String.valueOf(oIdObj).isBlank()) {
-                    UUID orgId = UUID.fromString(String.valueOf(oIdObj).trim());
-                    organisation = organisationRepository.findById(orgId).orElse(null);
-                }
+            if (payload != null && payload.organisationId() != null && !payload.organisationId().isBlank()) {
+                UUID orgId = UUID.fromString(payload.organisationId().trim());
+                organisation = organisationRepository.findById(orgId).orElse(null);
             }
             if (organisation == null && provider != null && provider.getOrganisation() != null) {
                 organisation = provider.getOrganisation();
@@ -1713,35 +1933,36 @@ public final class ClinicPlatformFeature {
                     "Du kan ikke opdatere en service/ydelse før du har udfyldt: " + String.join(", ", missing)
             );
 
-            if (payload.containsKey("name") || payload.containsKey("nameDa")) {
-                service.setName(String.valueOf(payload.getOrDefault("name", payload.get("nameDa"))).trim());
-            }
-            if (payload.containsKey("description") || payload.containsKey("descriptionDa")) {
-                service.setDescription(String.valueOf(payload.getOrDefault("description", payload.get("descriptionDa"))).trim());
-            }
-            if (payload.containsKey("durationMinutes")) {
-                service.setDurationMinutes(Integer.parseInt(String.valueOf(payload.get("durationMinutes"))));
-            }
-            if (payload.containsKey("price") || payload.containsKey("priceDkk")) {
-                service.setPrice(Double.parseDouble(String.valueOf(payload.getOrDefault("price", payload.get("priceDkk")))));
-            }
-            if (payload.containsKey("currency") && payload.get("currency") != null) {
-                try {
-                    service.setCurrency(String.valueOf(payload.get("currency")).trim());
-                } catch (IllegalArgumentException e) {
-                    throw ErrorCode.BAD_REQUEST.toException("Invalid ISO 4217 currency code: " + payload.get("currency"));
+            if (payload != null) {
+                String updatedName = payload.name() != null ? payload.name() : payload.nameDa();
+                if (updatedName != null) {
+                    service.setName(updatedName.trim());
                 }
-            }
-            if (payload.containsKey("location")) {
-                service.setLocation(String.valueOf(payload.get("location")).trim());
-            }
-            if (payload.containsKey("isActive") && payload.get("isActive") != null) {
-                service.setIsActive(Boolean.parseBoolean(String.valueOf(payload.get("isActive"))));
-            }
-            if (payload.containsKey("providerProfileId")) {
+                String updatedDesc = payload.description() != null ? payload.description() : payload.descriptionDa();
+                if (updatedDesc != null) {
+                    service.setDescription(updatedDesc.trim());
+                }
+                if (payload.durationMinutes() != null) {
+                    service.setDurationMinutes(payload.durationMinutes());
+                }
+                Double updatedPrice = payload.price() != null ? payload.price() : payload.priceDkk();
+                if (updatedPrice != null) {
+                    service.setPrice(updatedPrice);
+                }
+                if (payload.currency() != null) {
+                    try {
+                        service.setCurrency(payload.currency().trim());
+                    } catch (IllegalArgumentException e) {
+                        throw ErrorCode.BAD_REQUEST.toException("Invalid ISO 4217 currency code: " + payload.currency());
+                    }
+                }
+                if (payload.location() != null) {
+                    service.setLocation(payload.location().trim());
+                }
+                if (payload.isActive() != null) {
+                    service.setIsActive(payload.isActive());
+                }
                 service.setProvider(provider);
-            }
-            if (payload.containsKey("organisationId")) {
                 service.setOrganisation(organisation);
             }
 
@@ -1749,7 +1970,7 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public Map<String, Object> deleteService(UUID id) {
+        public DeleteServiceResponseDto deleteService(UUID id) {
             Service service = serviceRepository.findById(id)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Service not found"));
 
@@ -1767,10 +1988,7 @@ public final class ClinicPlatformFeature {
                     .collect(Collectors.toList());
 
             serviceRepository.deleteAll(toDelete);
-            Map<String, Object> res = new LinkedHashMap<>();
-            res.put("deletedId", id);
-            res.put("deletedCount", toDelete.size());
-            return res;
+            return new DeleteServiceResponseDto(id, toDelete.size());
         }
 
         @Transactional
@@ -1790,7 +2008,23 @@ public final class ClinicPlatformFeature {
         }
 
         @Transactional
-        public ResponseEntity<ClientTherapistHandshake> createOrUpdateHandshake(ClientTherapistHandshake req) {
+        public ResponseEntity<ClientTherapistHandshakeDto> createOrUpdateHandshake(ClientTherapistHandshakeDto reqDto) {
+            ClientTherapistHandshake req = new ClientTherapistHandshake(
+                    reqDto.clientUuid(),
+                    reqDto.clientName(),
+                    reqDto.therapistUuid(),
+                    reqDto.therapistName(),
+                    reqDto.organisationName(),
+                    reqDto.status()
+            );
+            req.setValidFrom(reqDto.validFrom());
+            req.setValidTo(reqDto.validTo());
+            req.setHistoryStartDate(reqDto.historyStartDate());
+            req.setHistoryEndDate(reqDto.historyEndDate());
+            req.setAllowedBranches(reqDto.allowedBranches());
+            req.setCustomRestrictions(reqDto.customRestrictions());
+            req.setBranchRestrictions(reqDto.branchRestrictions());
+
             if (req.findClientName().isEmpty() && req.getClientUuid() != null) {
                 clientProfileRepository.findByUserId(req.getClientUuid())
                         .ifPresent(cp -> req.setClientName(cp.getFullName()));
@@ -1826,59 +2060,62 @@ public final class ClinicPlatformFeature {
                     current.setGrantedAt(LocalDateTime.now());
                     current.setRevokedAt(null);
                 }
-                return ResponseEntity.ok(handshakeRepository.save(current));
+                return ResponseEntity.ok(ClientTherapistHandshakeDto.fromEntity(handshakeRepository.save(current)));
             }
             req.setStatus(Objects.requireNonNullElse(req.getStatus(), "ACTIVE"));
             if ("ACTIVE".equalsIgnoreCase(req.getStatus())) {
                 req.setGrantedAt(LocalDateTime.now());
             }
-            return ResponseEntity.status(HttpStatus.CREATED).body(handshakeRepository.save(req));
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(ClientTherapistHandshakeDto.fromEntity(handshakeRepository.save(req)));
         }
 
         @Transactional
-        public ClientTherapistHandshake updateHandshakeStatus(UUID id, Map<String, String> body) {
+        public ClientTherapistHandshake updateHandshakeStatus(UUID id, HandshakeStatusUpdateRequestDto body) {
             ClientTherapistHandshake handshake = handshakeRepository.findById(id)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Handshake not found"));
-            Optional.ofNullable(body.get("status"))
-                    .map(String::trim)
-                    .filter(s -> !s.isEmpty())
-                    .map(String::toUpperCase)
-                    .ifPresent(status -> {
-                        handshake.setStatus(status);
-                        if ("REVOKED".equals(status)) {
-                            handshake.setRevokedAt(LocalDateTime.now());
-                        } else if ("ACTIVE".equals(status)) {
-                            handshake.setGrantedAt(LocalDateTime.now());
-                            handshake.setRevokedAt(null);
-                        }
-                    });
-            if (body.containsKey("validFrom")) {
-                handshake.setValidFrom(Optional.ofNullable(body.get("validFrom"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).map(LocalDate::parse).orElse(null));
-            }
-            if (body.containsKey("validTo")) {
-                handshake.setValidTo(Optional.ofNullable(body.get("validTo"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).map(LocalDate::parse).orElse(null));
-            }
-            if (body.containsKey("historyStartDate")) {
-                handshake.setHistoryStartDate(Optional.ofNullable(body.get("historyStartDate"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).map(LocalDate::parse).orElse(null));
-            }
-            if (body.containsKey("historyEndDate")) {
-                handshake.setHistoryEndDate(Optional.ofNullable(body.get("historyEndDate"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).map(LocalDate::parse).orElse(null));
-            }
-            if (body.containsKey("allowedBranches")) {
-                handshake.setAllowedBranches(Optional.ofNullable(body.get("allowedBranches"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).orElse(null));
-            }
-            if (body.containsKey("customRestrictions")) {
-                handshake.setCustomRestrictions(Optional.ofNullable(body.get("customRestrictions"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).orElse(null));
-            }
-            if (body.containsKey("branchRestrictions")) {
-                handshake.setBranchRestrictions(Optional.ofNullable(body.get("branchRestrictions"))
-                        .map(String::trim).filter(s -> !s.isEmpty()).orElse(null));
+            if (body != null) {
+                Optional.ofNullable(body.status())
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty())
+                        .map(String::toUpperCase)
+                        .ifPresent(status -> {
+                            handshake.setStatus(status);
+                            if ("REVOKED".equals(status)) {
+                                handshake.setRevokedAt(LocalDateTime.now());
+                            } else if ("ACTIVE".equals(status)) {
+                                handshake.setGrantedAt(LocalDateTime.now());
+                                handshake.setRevokedAt(null);
+                            }
+                        });
+                if (body.validFrom() != null) {
+                    String trimmed = body.validFrom().trim();
+                    handshake.setValidFrom(trimmed.isEmpty() ? null : LocalDate.parse(trimmed));
+                }
+                if (body.validTo() != null) {
+                    String trimmed = body.validTo().trim();
+                    handshake.setValidTo(trimmed.isEmpty() ? null : LocalDate.parse(trimmed));
+                }
+                if (body.historyStartDate() != null) {
+                    String trimmed = body.historyStartDate().trim();
+                    handshake.setHistoryStartDate(trimmed.isEmpty() ? null : LocalDate.parse(trimmed));
+                }
+                if (body.historyEndDate() != null) {
+                    String trimmed = body.historyEndDate().trim();
+                    handshake.setHistoryEndDate(trimmed.isEmpty() ? null : LocalDate.parse(trimmed));
+                }
+                if (body.allowedBranches() != null) {
+                    String trimmed = body.allowedBranches().trim();
+                    handshake.setAllowedBranches(trimmed.isEmpty() ? null : trimmed);
+                }
+                if (body.customRestrictions() != null) {
+                    String trimmed = body.customRestrictions().trim();
+                    handshake.setCustomRestrictions(trimmed.isEmpty() ? null : trimmed);
+                }
+                if (body.branchRestrictions() != null) {
+                    String trimmed = body.branchRestrictions().trim();
+                    handshake.setBranchRestrictions(trimmed.isEmpty() ? null : trimmed);
+                }
             }
             return handshakeRepository.save(handshake);
         }
@@ -1977,128 +2214,142 @@ public final class ClinicPlatformFeature {
         }
 
         @GetMapping("/clinic/me")
-        public ResponseEntity<Map<String, Object>> getCurrentUserContext(Authentication auth) {
+        public ResponseEntity<MeUserContextDto> getCurrentUserContext(Authentication auth) {
             return ResponseEntity.ok(clinicPlatformService.getCurrentUserContext(auth));
         }
 
         @GetMapping("/clinic/directory")
-        public ResponseEntity<Map<String, Object>> getMarketplaceDirectory() {
+        public ResponseEntity<ClinicDirectoryDto> getMarketplaceDirectory() {
             return ResponseEntity.ok(clinicPlatformService.getMarketplaceDirectory());
         }
 
         @GetMapping("/clinic/client/{clientUuid}/overview")
-        public ResponseEntity<Map<String, Object>> getClientOverview(@PathVariable UUID clientUuid) {
+        public ResponseEntity<ClientOverviewDto> getClientOverview(@PathVariable UUID clientUuid) {
             return ResponseEntity.ok(clinicPlatformService.getClientOverview(clientUuid));
         }
 
         @GetMapping("/clinic/therapist/{therapistUuid}/overview")
-        public ResponseEntity<Map<String, Object>> getTherapistOverview(@PathVariable UUID therapistUuid) {
+        public ResponseEntity<TherapistOverviewDto> getTherapistOverview(@PathVariable UUID therapistUuid) {
             return ResponseEntity.ok(clinicPlatformService.getTherapistOverview(therapistUuid));
         }
 
         @PostMapping("/public/client-profile")
-        public ResponseEntity<ClientProfile> savePublicClientProfile(@RequestBody ClientProfile profile) {
+        public ResponseEntity<ClientProfileDto> savePublicClientProfile(@RequestBody ClientProfileDto profile) {
             return clinicPlatformService.savePublicClientProfile(profile);
         }
 
         @PutMapping("/clinic/client-profile")
-        public ResponseEntity<ClientProfile> updateClientProfile(@RequestBody ClientProfile profile) {
+        public ResponseEntity<ClientProfileDto> updateClientProfile(@RequestBody ClientProfileDto profile) {
             return savePublicClientProfile(profile);
         }
 
         @GetMapping("/clinic/client-profile/{userUuid}")
-        public ResponseEntity<ClientProfile> getClientProfile(@PathVariable UUID userUuid) {
+        public ResponseEntity<ClientProfileDto> getClientProfile(@PathVariable UUID userUuid) {
             return clinicPlatformService.getClientProfileByUserId(userUuid)
+                    .map(clinicPlatformService::toDto)
                     .map(ResponseEntity::ok)
                     .orElse(ResponseEntity.notFound().build());
         }
 
         @GetMapping("/clinic/organisations")
-        public ResponseEntity<List<Organisation>> getOrganisations() {
-            return ResponseEntity.ok(clinicPlatformService.getOrganisations());
+        public ResponseEntity<List<OrganisationDto>> getOrganisations() {
+            return ResponseEntity.ok(clinicPlatformService.getOrganisations().stream()
+                    .map(OrganisationDto::fromEntity)
+                    .toList());
         }
 
-        public ResponseEntity<ProviderProfile> onboardTherapist(Map<String, String> payload) {
+        public ResponseEntity<ProviderProfileDto> onboardTherapist(TherapistOnboardingRequestDto payload) {
             return onboardTherapist(payload, null);
         }
 
         @PostMapping("/clinic/therapist-onboarding")
-        public ResponseEntity<ProviderProfile> onboardTherapist(
-                @RequestBody Map<String, String> payload,
+        public ResponseEntity<ProviderProfileDto> onboardTherapist(
+                @RequestBody TherapistOnboardingRequestDto payload,
                 Authentication auth
         ) {
-            return ResponseEntity.ok(clinicPlatformService.onboardTherapist(payload, auth));
+            return ResponseEntity.ok(ProviderProfileDto.fromEntity(clinicPlatformService.onboardTherapist(payload, auth)));
         }
 
-        public ResponseEntity<List<Service>> getAllServices() {
-            return ResponseEntity.ok(clinicPlatformService.getAllServices());
+        public ResponseEntity<List<ServiceDto>> getAllServices() {
+            return ResponseEntity.ok(clinicPlatformService.getAllServices().stream()
+                    .map(ServiceDto::fromEntity)
+                    .toList());
         }
 
         @GetMapping("/clinic/services")
-        public ResponseEntity<List<Service>> getServices(
+        public ResponseEntity<List<ServiceDto>> getServices(
                 @RequestParam(required = false) UUID therapistUuid,
                 @RequestParam(required = false, defaultValue = "false") boolean activeOnly
         ) {
-            return ResponseEntity.ok(clinicPlatformService.getServices(therapistUuid, activeOnly));
+            return ResponseEntity.ok(clinicPlatformService.getServices(therapistUuid, activeOnly).stream()
+                    .map(ServiceDto::fromEntity)
+                    .toList());
         }
 
         @PostMapping("/clinic/services")
-        public ResponseEntity<Service> createService(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<ServiceDto> createService(
+                @RequestBody ServiceUpsertRequestDto payload,
                 Authentication auth
         ) {
-            return ResponseEntity.status(HttpStatus.CREATED).body(clinicPlatformService.createService(payload, auth));
+            return ResponseEntity.status(HttpStatus.CREATED)
+                    .body(ServiceDto.fromEntity(clinicPlatformService.createService(payload, auth)));
         }
 
-        public ResponseEntity<Service> createService(Map<String, Object> payload) {
+        public ResponseEntity<ServiceDto> createService(ServiceUpsertRequestDto payload) {
             return createService(payload, null);
         }
 
         @PutMapping("/clinic/services/{id}")
-        public ResponseEntity<Service> updateService(
+        public ResponseEntity<ServiceDto> updateService(
                 @PathVariable UUID id,
-                @RequestBody Map<String, Object> payload,
+                @RequestBody ServiceUpsertRequestDto payload,
                 Authentication auth
         ) {
-            return ResponseEntity.ok(clinicPlatformService.updateService(id, payload, auth));
+            return ResponseEntity.ok(ServiceDto.fromEntity(clinicPlatformService.updateService(id, payload, auth)));
         }
 
-        public ResponseEntity<Service> updateService(UUID id, Map<String, Object> payload) {
+        public ResponseEntity<ServiceDto> updateService(UUID id, ServiceUpsertRequestDto payload) {
             return updateService(id, payload, null);
         }
 
         @DeleteMapping("/clinic/services/{id}")
-        public ResponseEntity<Map<String, Object>> deleteService(@PathVariable UUID id) {
+        public ResponseEntity<DeleteServiceResponseDto> deleteService(@PathVariable UUID id) {
             return ResponseEntity.ok(clinicPlatformService.deleteService(id));
         }
 
         @PatchMapping("/clinic/services/{id}/toggle")
-        public ResponseEntity<Service> toggleServiceActive(@PathVariable UUID id) {
-            return ResponseEntity.ok(clinicPlatformService.toggleServiceActive(id));
+        public ResponseEntity<ServiceDto> toggleServiceActive(@PathVariable UUID id) {
+            return ResponseEntity.ok(ServiceDto.fromEntity(clinicPlatformService.toggleServiceActive(id)));
         }
 
         @GetMapping("/clinic/handshakes/client/{clientUuid}")
-        public ResponseEntity<List<ClientTherapistHandshake>> getClientHandshakes(@PathVariable UUID clientUuid) {
-            return ResponseEntity.ok(clinicPlatformService.getClientHandshakes(clientUuid));
+        public ResponseEntity<List<ClientTherapistHandshakeDto>> getClientHandshakes(@PathVariable UUID clientUuid) {
+            return ResponseEntity.ok(clinicPlatformService.getClientHandshakes(clientUuid).stream()
+                    .map(ClientTherapistHandshakeDto::fromEntity)
+                    .toList());
         }
 
         @GetMapping("/clinic/handshakes/therapist/{therapistUuid}")
-        public ResponseEntity<List<ClientTherapistHandshake>> getTherapistHandshakes(@PathVariable UUID therapistUuid) {
-            return ResponseEntity.ok(clinicPlatformService.getTherapistHandshakes(therapistUuid));
+        public ResponseEntity<List<ClientTherapistHandshakeDto>> getTherapistHandshakes(@PathVariable UUID therapistUuid) {
+            return ResponseEntity.ok(clinicPlatformService.getTherapistHandshakes(therapistUuid).stream()
+                    .map(ClientTherapistHandshakeDto::fromEntity)
+                    .toList());
         }
 
         @PostMapping("/clinic/handshakes")
-        public ResponseEntity<ClientTherapistHandshake> createOrUpdateHandshake(@RequestBody ClientTherapistHandshake req) {
+        public ResponseEntity<ClientTherapistHandshakeDto> createOrUpdateHandshake(@RequestBody ClientTherapistHandshakeDto req) {
             return clinicPlatformService.createOrUpdateHandshake(req);
         }
 
         @PatchMapping({"/clinic/handshakes/{id}/status", "/clinic/handshakes/{id}"})
         @PutMapping("/clinic/handshakes/{id}")
-        public ResponseEntity<ClientTherapistHandshake> updateHandshakeStatus(
+        public ResponseEntity<ClientTherapistHandshakeDto> updateHandshakeStatus(
                 @PathVariable UUID id,
-                @RequestBody Map<String, String> body
+                @RequestBody HandshakeStatusUpdateRequestDto body
         ) {
-            return ResponseEntity.ok(clinicPlatformService.updateHandshakeStatus(id, body));
+            return ResponseEntity.ok(ClientTherapistHandshakeDto.fromEntity(
+                    clinicPlatformService.updateHandshakeStatus(id, body)
+            ));
         }
     }
 }

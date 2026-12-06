@@ -2,12 +2,15 @@ package com.platform.features.user;
 
 import com.platform.config.SecurityConfig;
 import com.platform.core.BaseDomainCore.DomainException;
+import com.platform.features.user.UserFeature.HealthStatusDto;
 import com.platform.features.user.UserFeature.ProfileController;
 import com.platform.features.user.UserFeature.PublicHealthController;
 import com.platform.features.user.UserFeature.SecureDataController;
+import com.platform.features.user.UserFeature.SecureDataDto;
 import com.platform.features.user.UserFeature.UserController;
 import com.platform.features.user.UserFeature.UserDto;
 import com.platform.features.user.UserFeature.UserEntity;
+import com.platform.features.user.UserFeature.UserProfileDto;
 import com.platform.features.user.UserFeature.UserRepository;
 import com.platform.features.user.UserFeature.UserService;
 import jakarta.servlet.FilterChain;
@@ -156,10 +159,11 @@ class UserServiceTest {
                 .build();
         Authentication fullAuth = mock(Authentication.class);
         when(fullAuth.getPrincipal()).thenReturn(fullJwt);
-        Map<String, String> prof1 = profileCtrl.getUserProfile(fullAuth).getBody();
-        assertEquals("THERAPIST", prof1.get("primaryRole"));
-        assertEquals("real@example.com", prof1.get("email"));
-        assertEquals("Real Name", prof1.get("name"));
+        UserProfileDto prof1 = profileCtrl.getUserProfile(fullAuth).getBody();
+        assertEquals("THERAPIST", prof1.primaryRole());
+        assertEquals("real@example.com", prof1.email());
+        assertEquals("Real Name", prof1.name());
+        assertEquals(userId.toString(), prof1.userUuid());
 
         Jwt plainRoleJwt = Jwt.withTokenValue("tok-plain")
                 .header("alg", "none")
@@ -172,10 +176,10 @@ class UserServiceTest {
                 .build();
         Authentication plainRoleAuth = mock(Authentication.class);
         when(plainRoleAuth.getPrincipal()).thenReturn(plainRoleJwt);
-        Map<String, String> prof2 = profileCtrl.getUserProfile(plainRoleAuth).getBody();
-        assertEquals("THERAPIST", prof2.get("primaryRole"));
-        assertEquals("jesper@example.com", prof2.get("email"));
-        assertEquals("Jesper Kock", prof2.get("name"));
+        UserProfileDto prof2 = profileCtrl.getUserProfile(plainRoleAuth).getBody();
+        assertEquals("THERAPIST", prof2.primaryRole());
+        assertEquals("jesper@example.com", prof2.email());
+        assertEquals("Jesper Kock", prof2.name());
 
         Jwt emptyRolesJwt = Jwt.withTokenValue("tok-empty")
                 .header("alg", "none")
@@ -186,7 +190,7 @@ class UserServiceTest {
                 .build();
         Authentication emptyRolesAuth = mock(Authentication.class);
         when(emptyRolesAuth.getPrincipal()).thenReturn(emptyRolesJwt);
-        assertEquals("CLIENT", profileCtrl.getUserProfile(emptyRolesAuth).getBody().get("primaryRole"));
+        assertEquals("CLIENT", profileCtrl.getUserProfile(emptyRolesAuth).getBody().primaryRole());
 
         Jwt nonListRolesJwt = Jwt.withTokenValue("tok-nonlist")
                 .header("alg", "none")
@@ -197,7 +201,7 @@ class UserServiceTest {
                 .build();
         Authentication nonListRolesAuth = mock(Authentication.class);
         when(nonListRolesAuth.getPrincipal()).thenReturn(nonListRolesJwt);
-        assertEquals("CLIENT", profileCtrl.getUserProfile(nonListRolesAuth).getBody().get("primaryRole"));
+        assertEquals("CLIENT", profileCtrl.getUserProfile(nonListRolesAuth).getBody().primaryRole());
 
         Jwt nullRealmJwt = Jwt.withTokenValue("tok-nullrealm")
                 .header("alg", "none")
@@ -207,13 +211,16 @@ class UserServiceTest {
                 .build();
         Authentication nullRealmAuth = mock(Authentication.class);
         when(nullRealmAuth.getPrincipal()).thenReturn(nullRealmJwt);
-        assertEquals("CLIENT", profileCtrl.getUserProfile(nullRealmAuth).getBody().get("primaryRole"));
+        assertEquals("CLIENT", profileCtrl.getUserProfile(nullRealmAuth).getBody().primaryRole());
 
         PublicHealthController healthCtrl = new PublicHealthController();
-        assertEquals("UP", healthCtrl.healthCheck().getBody().get("status"));
+        HealthStatusDto health = healthCtrl.healthCheck().getBody();
+        assertEquals("UP", health.status());
+        assertEquals("integrate-backend", health.service());
 
         SecureDataController secureCtrl = new SecureDataController();
-        assertNotNull(secureCtrl.getSecureData().getBody().get("data"));
+        SecureDataDto secure = secureCtrl.getSecureData().getBody();
+        assertNotNull(secure.data());
 
         // SecurityConfig direct unit coverage
         SecurityConfig secCfg = new SecurityConfig();

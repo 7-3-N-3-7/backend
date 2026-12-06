@@ -1,7 +1,9 @@
 package com.platform.features.finance;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -198,6 +200,294 @@ public final class FinanceFeature {
             String status,
             String gitCommitHash
     ) implements HasId {}
+
+    // --- Typed Request Contracts ---
+
+    public record SessionBillingRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") String clientUuid,
+            BigDecimal amount,
+            BigDecimal amountGrossDkk,
+            String currency,
+            String description,
+            String appointmentUuid,
+            String clinicalCommitHash,
+            Boolean payImmediately
+    ) {}
+
+    public record RefundInvoiceRequestDto(
+            BigDecimal amount,
+            String reason
+    ) {}
+
+    public record PrepaidTopUpRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amount,
+            Integer clips,
+            String currency
+    ) {}
+
+    public record PrepaidConsumeRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") String clientUuid,
+            Integer clips,
+            String appointmentUuid,
+            String clinicalCommitHash
+    ) {}
+
+    public record CreateSubscriptionRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") String clientUuid,
+            String planName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal monthlyAmount,
+            String currency
+    ) {}
+
+    public record CreateInstallmentPlanRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") String clientUuid,
+            String description,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal principalAmount,
+            Integer installmentsCount,
+            String currency
+    ) {}
+
+    public record RepayInstallmentRequestDto(
+            BigDecimal amount
+    ) {}
+
+    public record VippsCheckoutRequestDto(
+            @Schema(format = "uuid") String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String productType,
+            BigDecimal amount,
+            String planName,
+            String paymentMethod,
+            String currency,
+            Integer clips,
+            String phoneNumber,
+            String cardToken,
+            String cardLast4,
+            String cardBrand
+    ) {}
+
+    // --- Typed Response Contracts ---
+
+    public record FinanceInvoiceItemDto(
+            String id,
+            String invoiceId,
+            String invoiceNumber,
+            String accountId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clientUuid,
+            String description,
+            BigDecimal amount,
+            BigDecimal amountGrossDkk,
+            BigDecimal refundedAmount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            String status,
+            String paymentId,
+            String appointmentUuid,
+            String createdAt,
+            String creditNoteId,
+            String refundReason,
+            String journalEntryId,
+            String settlementJournalEntryId,
+            String reversalJournalEntryId,
+            String referencedInvoiceCommitHash,
+            String gitCommitHash
+    ) {}
+
+    public record PrepaidSavingsDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String savingsAccountId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal balance,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int remainingClips,
+            BigDecimal clipUnitPrice,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            String updatedAt,
+            String journalEntryId,
+            BigDecimal deductedAmount,
+            String invoiceId,
+            String gitCommitHash
+    ) {}
+
+    public record FinanceSubscriptionDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String subscriptionId,
+            String accountId,
+            String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String planName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal monthlyAmount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
+            String initialInvoiceId,
+            String createdAt,
+            String journalEntryId,
+            String gitCommitHash
+    ) {}
+
+    public record InstallmentPlanDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String loanId,
+            String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String description,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal principalAmount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal remainingPrincipal,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int installmentsCount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int paidInstallments,
+            BigDecimal installmentAmount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
+            String journalEntryId,
+            String createdAt,
+            BigDecimal paidAmount,
+            String repaymentJournalEntryId,
+            String invoiceId,
+            String gitCommitHash
+    ) {}
+
+    public record GlAccountDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String glCode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String code,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String type,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal totalDebits,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal totalCredits,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal balance
+    ) {}
+
+    public record GlJournalEntryDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String journalEntryId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String debitGlCode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String debitAccountName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String creditGlCode,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String creditAccountName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            String referenceId,
+            String comments,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String createdAt
+    ) {}
+
+    public record FinanceGitCommitDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String commitHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String fullHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String message,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String author,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String timestamp,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String snapshot
+    ) {}
+
+    public record FinanceCommitSnapshotDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String commitHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String fullHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String message,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String author,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String timestamp,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String generalLedgerSnapshot
+    ) {}
+
+    public record VippsTierConfigDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String productType,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String planName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amountDkk,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String payoutIban,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String vippsMsn,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String glAccount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String grantedRole
+    ) {}
+
+    public record VippsTiersDto(
+            @JsonProperty("THERAPIST_ACCESS")
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VippsTierConfigDto therapistAccess,
+            @JsonProperty("MANAGEMENT_ACCESS")
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VippsTierConfigDto managementAccess
+    ) {}
+
+    public record VippsAgreementItemDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String agreementId,
+            String subscriptionId,
+            String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String productType,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String planName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amountDkk,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String paymentMethod,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String maskedInstrument,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String payoutIban,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String vippsMsn,
+            String glCreditAccount,
+            String grantedRole,
+            String keycloakRealmRole,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
+            Integer chargeCount,
+            String lastChargeId,
+            String createdAt,
+            String gitCommitHash,
+            String invoiceId,
+            String journalEntryId
+    ) {}
+
+    public record VippsConfigDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String bundleSymbolicName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String bundleVersion,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String pluginName,
+            String apiBaseUrl,
+            String merchantName,
+            String merchantCvr,
+            boolean remoteEnabled,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clinicPayoutIban,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clinicVippsMsn,
+            BigDecimal singleSessionAmountDkk,
+            BigDecimal subscriptionAmountDkk,
+            BigDecimal clipCardAmountDkk,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VippsTiersDto tiers,
+            List<String> grantedRoles,
+            List<VippsAgreementItemDto> agreements
+    ) {}
+
+    public record VippsCheckoutReceiptDto(
+            String pluginName,
+            String bundleSymbolicName,
+            String agreementId,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String vippsReferenceId,
+            String chargeId,
+            String redirectUrl,
+            String merchantName,
+            String merchantCvr,
+            String apiBaseUrl,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String payoutIban,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String vippsMsn,
+            String grantedRole,
+            String keycloakRealmRole,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String productType,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String planName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) BigDecimal amountDkk,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String currency,
+            String paymentMethod,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String maskedInstrument,
+            String invoiceId,
+            String subscriptionId,
+            String journalEntryId,
+            String glCreditAccount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String gitCommitHash,
+            PrepaidSavingsDto prepaidSavings,
+            FinanceSubscriptionDto subscription
+    ) {}
+
+    public record ClientFinanceOverviewDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<FinanceInvoiceItemDto> invoices,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) PrepaidSavingsDto prepaidSavings,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<FinanceSubscriptionDto> subscriptions,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<InstallmentPlanDto> installmentPlans,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<VippsAgreementItemDto> vippsAgreements,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VippsConfigDto vippsConfig,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<FinanceGitCommitDto> gitHistory
+    ) {}
+
+    public record GeneralLedgerSummaryDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<GlAccountDto> chartOfAccounts,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<GlJournalEntryDto> journalEntries,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<VippsAgreementItemDto> vippsAgreements,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) VippsConfigDto vippsConfig,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<FinanceGitCommitDto> gitHistory
+    ) {}
 
     // =========================================================================
     // 2. INFRASTRUCTURE CLIENTS & JGIT LEDGER PORTS (Kill Bill, Fineract, JGit)
@@ -1450,17 +1740,17 @@ public final class FinanceFeature {
             invoiceCommitHashes.clear();
         }
 
-        public Map<String, Object> billSingleSession(Map<String, Object> payload, Authentication auth) {
-            UUID clientUuid = parseUuid(payload.get("clientUuid"), "clientUuid");
+        public FinanceInvoiceItemDto billSingleSession(SessionBillingRequestDto payload, Authentication auth) {
+            UUID clientUuid = parseUuid(payload != null ? payload.clientUuid() : null, "clientUuid");
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            Object rawAmount = payload.get("amount") != null ? payload.get("amount") : payload.get("amountGrossDkk");
-            BigDecimal amount = parsePositiveAmount(rawAmount, "amount");
-            String currency = parseString(payload.get("currency"), "DKK");
-            String description = parseString(payload.get("description"), "Klinisk Terapisession");
-            String appointmentUuid = parseString(payload.get("appointmentUuid"), null);
-            String clinicalCommitHash = parseString(payload.get("clinicalCommitHash"), appointmentUuid);
-            boolean payImmediately = payload.get("payImmediately") == null || Boolean.parseBoolean(String.valueOf(payload.get("payImmediately")));
+            BigDecimal rawAmount = payload.amount() != null ? payload.amount() : payload.amountGrossDkk();
+            BigDecimal amount = requirePositiveAmount(rawAmount, "amount");
+            String currency = parseString(payload.currency(), "DKK");
+            String description = parseString(payload.description(), "Klinisk Terapisession");
+            String appointmentUuid = parseString(payload.appointmentUuid(), null);
+            String clinicalCommitHash = parseString(payload.clinicalCommitHash(), appointmentUuid);
+            boolean payImmediately = payload.payImmediately() == null || payload.payImmediately();
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> invoice = killBillClient.createInvoiceAndCharge(
@@ -1510,17 +1800,18 @@ public final class FinanceFeature {
             );
             invoiceCommitHashes.put(invoiceId, commitHash);
 
-            Map<String, Object> response = new LinkedHashMap<>(invoice);
-            response.put("id", invoiceId);
-            response.put("invoiceNumber", invoiceId);
-            response.put("amountGrossDkk", amount);
-            response.put("journalEntryId", invoiceGl.get("journalEntryId"));
-            response.put("settlementJournalEntryId", settlementJournalEntryId);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toInvoiceItemDto(
+                    invoice,
+                    amount,
+                    (String) invoiceGl.get("journalEntryId"),
+                    settlementJournalEntryId,
+                    null,
+                    null,
+                    commitHash
+            );
         }
 
-        public Map<String, Object> refundInvoice(String invoiceId, Map<String, Object> payload, Authentication auth) {
+        public FinanceInvoiceItemDto refundInvoice(String invoiceId, RefundInvoiceRequestDto payload, Authentication auth) {
             requireTherapist(auth);
             Map<String, Object> existing = killBillClient.getInvoice(invoiceId);
             ErrorCode.NOT_FOUND.require(existing != null, "Invoice not found: " + invoiceId);
@@ -1529,10 +1820,10 @@ public final class FinanceFeature {
             UUID clientUuid = UUID.fromString((String) existing.get("clientUuid"));
             String currency = (String) existing.get("currency");
             BigDecimal originalAmount = (BigDecimal) existing.get("amount");
-            BigDecimal refundAmount = payload.get("amount") != null
-                    ? parsePositiveAmount(payload.get("amount"), "amount")
+            BigDecimal refundAmount = payload != null && payload.amount() != null
+                    ? requirePositiveAmount(payload.amount(), "amount")
                     : originalAmount;
-            String reason = parseString(payload.get("reason"), "Aflyst session / Kreditnota");
+            String reason = parseString(payload != null ? payload.reason() : null, "Aflyst session / Kreditnota");
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> updatedInvoice = killBillClient.refundInvoice(invoiceId, refundAmount, reason, authorName);
@@ -1562,20 +1853,24 @@ public final class FinanceFeature {
                     originalCommitHash
             );
 
-            Map<String, Object> response = new LinkedHashMap<>(updatedInvoice);
-            response.put("reversalJournalEntryId", reversalGl.get("journalEntryId"));
-            response.put("referencedInvoiceCommitHash", originalCommitHash);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toInvoiceItemDto(
+                    updatedInvoice,
+                    (BigDecimal) updatedInvoice.get("amount"),
+                    null,
+                    null,
+                    (String) reversalGl.get("journalEntryId"),
+                    originalCommitHash,
+                    commitHash
+            );
         }
 
-        public Map<String, Object> topUpPrepaidCard(Map<String, Object> payload, Authentication auth) {
-            UUID clientUuid = parseUuid(payload.get("clientUuid"), "clientUuid");
+        public PrepaidSavingsDto topUpPrepaidCard(PrepaidTopUpRequestDto payload, Authentication auth) {
+            UUID clientUuid = parseUuid(payload != null ? payload.clientUuid() : null, "clientUuid");
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            BigDecimal amount = parsePositiveAmount(payload.get("amount"), "amount");
-            int clips = Integer.parseInt(String.valueOf(payload.getOrDefault("clips", 5)));
-            String currency = parseString(payload.get("currency"), "DKK");
+            BigDecimal amount = requirePositiveAmount(payload.amount(), "amount");
+            int clips = payload.clips() != null ? payload.clips() : 5;
+            String currency = parseString(payload.currency(), "DKK");
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> invoice = killBillClient.createInvoiceAndCharge(
@@ -1612,18 +1907,15 @@ public final class FinanceFeature {
             );
             invoiceCommitHashes.put(invoiceId, commitHash);
 
-            Map<String, Object> response = new LinkedHashMap<>(savings);
-            response.put("invoiceId", invoiceId);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toPrepaidSavingsDto(savings, invoiceId, commitHash);
         }
 
-        public Map<String, Object> consumePrepaidClip(Map<String, Object> payload, Authentication auth) {
-            UUID clientUuid = parseUuid(payload.get("clientUuid"), "clientUuid");
+        public PrepaidSavingsDto consumePrepaidClip(PrepaidConsumeRequestDto payload, Authentication auth) {
+            UUID clientUuid = parseUuid(payload != null ? payload.clientUuid() : null, "clientUuid");
             requireClientSelfOrTherapist(clientUuid, auth);
-            int clipsToUse = Integer.parseInt(String.valueOf(payload.getOrDefault("clips", 1)));
-            String appointmentUuid = parseString(payload.get("appointmentUuid"), "SESSION");
-            String clinicalCommitHash = parseString(payload.get("clinicalCommitHash"), appointmentUuid);
+            int clipsToUse = payload.clips() != null ? payload.clips() : 1;
+            String appointmentUuid = parseString(payload.appointmentUuid(), "SESSION");
+            String clinicalCommitHash = parseString(payload.clinicalCommitHash(), appointmentUuid);
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> savings;
@@ -1647,18 +1939,16 @@ public final class FinanceFeature {
                     clinicalCommitHash
             );
 
-            Map<String, Object> response = new LinkedHashMap<>(savings);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toPrepaidSavingsDto(savings, null, commitHash);
         }
 
-        public Map<String, Object> createSubscription(Map<String, Object> payload, Authentication auth) {
-            UUID clientUuid = parseUuid(payload.get("clientUuid"), "clientUuid");
+        public FinanceSubscriptionDto createSubscription(CreateSubscriptionRequestDto payload, Authentication auth) {
+            UUID clientUuid = parseUuid(payload != null ? payload.clientUuid() : null, "clientUuid");
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            String planName = parseString(payload.get("planName"), "monthly-therapy-care");
-            BigDecimal monthlyAmount = parsePositiveAmount(payload.get("monthlyAmount"), "monthlyAmount");
-            String currency = parseString(payload.get("currency"), "DKK");
+            String planName = parseString(payload.planName(), "monthly-therapy-care");
+            BigDecimal monthlyAmount = requirePositiveAmount(payload.monthlyAmount(), "monthlyAmount");
+            String currency = parseString(payload.currency(), "DKK");
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> subscription = killBillClient.createSubscription(
@@ -1694,19 +1984,16 @@ public final class FinanceFeature {
             );
             invoiceCommitHashes.put(initialInvoiceId, commitHash);
 
-            Map<String, Object> response = new LinkedHashMap<>(subscription);
-            response.put("journalEntryId", glEntry.get("journalEntryId"));
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toSubscriptionDto(subscription, (String) glEntry.get("journalEntryId"), commitHash);
         }
 
-        public Map<String, Object> createInstallmentPlan(Map<String, Object> payload, Authentication auth) {
+        public InstallmentPlanDto createInstallmentPlan(CreateInstallmentPlanRequestDto payload, Authentication auth) {
             requireTherapist(auth);
-            UUID clientUuid = parseUuid(payload.get("clientUuid"), "clientUuid");
-            String description = parseString(payload.get("description"), "Traumebehandlingsforløb");
-            BigDecimal principalAmount = parsePositiveAmount(payload.get("principalAmount"), "principalAmount");
-            int installmentsCount = Integer.parseInt(String.valueOf(payload.getOrDefault("installmentsCount", 4)));
-            String currency = parseString(payload.get("currency"), "DKK");
+            UUID clientUuid = parseUuid(payload != null ? payload.clientUuid() : null, "clientUuid");
+            String description = parseString(payload.description(), "Traumebehandlingsforløb");
+            BigDecimal principalAmount = requirePositiveAmount(payload.principalAmount(), "principalAmount");
+            int installmentsCount = payload.installmentsCount() != null ? payload.installmentsCount() : 4;
+            String currency = parseString(payload.currency(), "DKK");
             String authorName = extractAuthorName(auth);
 
             Map<String, Object> loan = fineractClient.createInstallmentLoan(
@@ -1730,20 +2017,18 @@ public final class FinanceFeature {
                     null
             );
 
-            Map<String, Object> response = new LinkedHashMap<>(loan);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toInstallmentPlanDto(loan, null, commitHash);
         }
 
-        public Map<String, Object> repayInstallment(String loanId, Map<String, Object> payload, Authentication auth) {
+        public InstallmentPlanDto repayInstallment(String loanId, RepayInstallmentRequestDto payload, Authentication auth) {
             Map<String, Object> existingLoan = fineractClient.getLoan(loanId);
             ErrorCode.NOT_FOUND.require(existingLoan != null, "Installment plan not found: " + loanId);
 
             UUID clientUuid = UUID.fromString((String) existingLoan.get("clientUuid"));
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            BigDecimal customAmount = payload.get("amount") != null
-                    ? parsePositiveAmount(payload.get("amount"), "amount")
+            BigDecimal customAmount = payload != null && payload.amount() != null
+                    ? requirePositiveAmount(payload.amount(), "amount")
                     : null;
             BigDecimal effectiveAmount = customAmount != null
                     ? customAmount
@@ -1780,81 +2065,141 @@ public final class FinanceFeature {
             );
             invoiceCommitHashes.put(invoiceId, commitHash);
 
-            Map<String, Object> response = new LinkedHashMap<>(updatedLoan);
-            response.put("invoiceId", invoiceId);
-            response.put("gitCommitHash", commitHash);
-            return response;
+            return toInstallmentPlanDto(updatedLoan, invoiceId, commitHash);
         }
 
-        public Map<String, Object> getClientFinanceOverview(UUID clientUuid, Authentication auth) {
+        public ClientFinanceOverviewDto getClientFinanceOverview(UUID clientUuid, Authentication auth) {
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            Map<String, Object> overview = new LinkedHashMap<>();
-            overview.put("clientUuid", clientUuid.toString());
-            overview.put("invoices", killBillClient.getClientInvoices(clientUuid));
-            overview.put("prepaidSavings", fineractClient.getOrCreateSavingsAccount(clientUuid, "DKK"));
-            overview.put("subscriptions", killBillClient.getClientSubscriptions(clientUuid));
-            overview.put("installmentPlans", fineractClient.getClientLoans(clientUuid));
-            overview.put("vippsAgreements", vippsPlugin.getClientAgreements(clientUuid));
-            overview.put("vippsConfig", vippsPlugin.getPublicConfig(clientUuid));
-            overview.put("gitHistory", financeGitService.getClientFinanceHistory(clientUuid));
-            return overview;
+            List<FinanceInvoiceItemDto> invoices = killBillClient.getClientInvoices(clientUuid).stream()
+                    .map(inv -> toInvoiceItemDto(
+                            inv,
+                            (BigDecimal) inv.get("amount"),
+                            null,
+                            null,
+                            null,
+                            null,
+                            invoiceCommitHashes.get((String) inv.get("invoiceId"))
+                    ))
+                    .toList();
+            PrepaidSavingsDto savings = toPrepaidSavingsDto(
+                    fineractClient.getOrCreateSavingsAccount(clientUuid, "DKK"), null, null
+            );
+            List<FinanceSubscriptionDto> subscriptions = killBillClient.getClientSubscriptions(clientUuid).stream()
+                    .map(s -> toSubscriptionDto(s, null, null))
+                    .toList();
+            List<InstallmentPlanDto> loans = fineractClient.getClientLoans(clientUuid).stream()
+                    .map(l -> toInstallmentPlanDto(l, null, null))
+                    .toList();
+            List<VippsAgreementItemDto> agreements = vippsPlugin.getClientAgreements(clientUuid).stream()
+                    .map(FinanceService::toVippsAgreementItemDto)
+                    .toList();
+            VippsConfigDto vippsConfig = toVippsConfigDto(vippsPlugin.getPublicConfig(clientUuid));
+            List<FinanceGitCommitDto> history = financeGitService.getClientFinanceHistory(clientUuid).stream()
+                    .map(FinanceService::toGitCommitDto)
+                    .toList();
+
+            return new ClientFinanceOverviewDto(
+                    clientUuid.toString(),
+                    invoices,
+                    savings,
+                    subscriptions,
+                    loans,
+                    agreements,
+                    vippsConfig,
+                    history
+            );
         }
 
-        public Map<String, Object> getGeneralLedgerSummary(Authentication auth) {
+        public GeneralLedgerSummaryDto getGeneralLedgerSummary(Authentication auth) {
             requireTherapist(auth);
             UUID callerUuid = extractUserUuid(auth);
 
-            Map<String, Object> summary = new LinkedHashMap<>();
-            summary.put("chartOfAccounts", fineractClient.getChartOfAccounts());
-            summary.put("journalEntries", fineractClient.getJournalEntries());
-            summary.put("vippsAgreements", vippsPlugin.getClientAgreements(callerUuid));
-            summary.put("vippsConfig", vippsPlugin.getPublicConfig(callerUuid));
-            summary.put("gitHistory", financeGitService.getGeneralLedgerHistory());
-            return summary;
+            List<GlAccountDto> chart = fineractClient.getChartOfAccounts().stream()
+                    .map(acc -> new GlAccountDto(
+                            (String) acc.get("glCode"),
+                            (String) acc.get("code"),
+                            (String) acc.get("name"),
+                            (String) acc.get("type"),
+                            (BigDecimal) acc.get("totalDebits"),
+                            (BigDecimal) acc.get("totalCredits"),
+                            (BigDecimal) acc.get("balance")
+                    ))
+                    .toList();
+            List<GlJournalEntryDto> entries = fineractClient.getJournalEntries().stream()
+                    .map(e -> new GlJournalEntryDto(
+                            (String) e.get("journalEntryId"),
+                            (String) e.get("debitGlCode"),
+                            (String) e.get("debitAccountName"),
+                            (String) e.get("creditGlCode"),
+                            (String) e.get("creditAccountName"),
+                            (BigDecimal) e.get("amount"),
+                            (String) e.get("currency"),
+                            (String) e.get("referenceId"),
+                            (String) e.get("comments"),
+                            (String) e.get("createdAt")
+                    ))
+                    .toList();
+            List<VippsAgreementItemDto> agreements = vippsPlugin.getClientAgreements(callerUuid).stream()
+                    .map(FinanceService::toVippsAgreementItemDto)
+                    .toList();
+            VippsConfigDto vippsConfig = toVippsConfigDto(vippsPlugin.getPublicConfig(callerUuid));
+            List<FinanceGitCommitDto> history = financeGitService.getGeneralLedgerHistory().stream()
+                    .map(FinanceService::toGitCommitDto)
+                    .toList();
+
+            return new GeneralLedgerSummaryDto(chart, entries, agreements, vippsConfig, history);
         }
 
-        public Map<String, Object> getVippsConfig(Authentication auth) {
+        public VippsConfigDto getVippsConfig(Authentication auth) {
             UUID callerUuid = extractUserUuid(auth);
-            return vippsPlugin.getPublicConfig(callerUuid);
+            return toVippsConfigDto(vippsPlugin.getPublicConfig(callerUuid));
         }
 
-        public Map<String, Object> processVippsCheckout(Map<String, Object> payload, Authentication auth) {
+        public VippsCheckoutReceiptDto processVippsCheckout(VippsCheckoutRequestDto payload, Authentication auth) {
             UUID callerUuid = extractUserUuid(auth);
-            UUID clientUuid = payload.get("clientUuid") != null
-                    ? parseUuid(payload.get("clientUuid"), "clientUuid")
+            UUID clientUuid = payload != null && payload.clientUuid() != null
+                    ? parseUuid(payload.clientUuid(), "clientUuid")
                     : callerUuid;
             requireClientSelfOrTherapist(clientUuid, auth);
 
-            String rawProductType = parseString(payload.get("productType"), "SUBSCRIPTION");
+            String rawProductType = parseString(payload != null ? payload.productType() : null, "SUBSCRIPTION");
             BigDecimal defaultAmount = "SESSION_INVOICE".equalsIgnoreCase(rawProductType)
                     ? PRICE_SINGLE_SESSION_DKK
                     : PRICE_SUBSCRIPTION_DKK;
-            BigDecimal requestedAmount = payload.get("amount") != null
-                    ? parsePositiveAmount(payload.get("amount"), "amount")
+            BigDecimal requestedAmount = payload != null && payload.amount() != null
+                    ? requirePositiveAmount(payload.amount(), "amount")
                     : defaultAmount;
-            String customPlanName = parseString(payload.get("planName"), "EduJournal Betaling");
+            String customPlanName = parseString(payload != null ? payload.planName() : null, "EduJournal Betaling");
             VippsMobilePayOsgiPlugin.CheckoutPlanSpec spec = vippsPlugin.resolveSpec(rawProductType, requestedAmount, customPlanName);
 
-            String paymentMethod = parseString(payload.get("paymentMethod"), "MOBILEPAY").toUpperCase(Locale.ROOT);
-            String maskedInstrument = vippsPlugin.validateAndMaskInstrument(paymentMethod, payload);
-            String currency = parseString(payload.get("currency"), "DKK");
+            String paymentMethod = parseString(payload != null ? payload.paymentMethod() : null, "MOBILEPAY").toUpperCase(Locale.ROOT);
+            Map<String, Object> instrumentPayload = new LinkedHashMap<>();
+            if (payload != null) {
+                if (payload.phoneNumber() != null) instrumentPayload.put("phoneNumber", payload.phoneNumber());
+                if (payload.cardToken() != null) instrumentPayload.put("cardToken", payload.cardToken());
+                if (payload.cardLast4() != null) instrumentPayload.put("cardLast4", payload.cardLast4());
+                if (payload.cardBrand() != null) instrumentPayload.put("cardBrand", payload.cardBrand());
+            }
+            String maskedInstrument = vippsPlugin.validateAndMaskInstrument(paymentMethod, instrumentPayload);
+            String currency = parseString(payload != null ? payload.currency() : null, "DKK");
             String authorName = extractAuthorName(auth);
 
             String invoiceId;
             String subscriptionId = null;
             String journalEntryId;
-            Map<String, Object> extras = new LinkedHashMap<>();
+            PrepaidSavingsDto prepaidSavingsDto = null;
+            FinanceSubscriptionDto subscriptionDto = null;
 
             if ("CLIP_CARD".equals(spec.productType())) {
-                int clips = Integer.parseInt(String.valueOf(payload.getOrDefault("clips", 5)));
+                int clips = payload != null && payload.clips() != null ? payload.clips() : 5;
                 Map<String, Object> invoice = killBillClient.createInvoiceAndCharge(
                         clientUuid, "Vipps Klippekort (" + clips + " klip)", spec.amount(), currency, true, null, authorName
                 );
                 invoiceId = (String) invoice.get("invoiceId");
                 Map<String, Object> savings = fineractClient.depositToSavings(clientUuid, spec.amount(), clips, currency, invoiceId);
                 journalEntryId = (String) savings.get("journalEntryId");
-                extras.put("prepaidSavings", savings);
+                prepaidSavingsDto = toPrepaidSavingsDto(savings, invoiceId, null);
             } else if (spec.recurring()) {
                 Map<String, Object> subscription = killBillClient.createSubscription(
                         clientUuid, spec.planName(), spec.amount(), currency, authorName
@@ -1866,7 +2211,7 @@ public final class FinanceFeature {
                         "Vipps OSGi Abonnement (" + spec.planName() + ") -> " + spec.payoutIban()
                 );
                 journalEntryId = (String) glEntry.get("journalEntryId");
-                extras.put("subscription", subscription);
+                subscriptionDto = toSubscriptionDto(subscription, journalEntryId, null);
             } else {
                 Map<String, Object> invoice = killBillClient.createInvoiceAndCharge(
                         clientUuid, spec.planName(), spec.amount(), currency, true, null, authorName
@@ -1881,7 +2226,7 @@ public final class FinanceFeature {
 
             Map<String, Object> gatewayResult = vippsPlugin.executeGatewayPayment(
                     clientUuid, spec, paymentMethod, maskedInstrument, currency, subscriptionId,
-                    parseString(payload.get("phoneNumber"), null)
+                    parseString(payload != null ? payload.phoneNumber() : null, null)
             );
 
             String markdown = "- **Kill Bill OSGi Plugin:** `" + gatewayResult.get("bundleSymbolicName") + "`\n"
@@ -1904,25 +2249,39 @@ public final class FinanceFeature {
                 vippsPlugin.attachCommitHash((String) gatewayResult.get("agreementId"), commitHash);
             }
 
-            Map<String, Object> response = new LinkedHashMap<>(gatewayResult);
-            response.put("status", "PAID");
-            response.put("clientUuid", clientUuid.toString());
-            response.put("productType", spec.productType());
-            response.put("planName", spec.planName());
-            response.put("amountDkk", spec.amount());
-            response.put("currency", currency);
-            response.put("paymentMethod", paymentMethod);
-            response.put("maskedInstrument", maskedInstrument);
-            response.put("invoiceId", invoiceId);
-            response.put("subscriptionId", subscriptionId);
-            response.put("journalEntryId", journalEntryId);
-            response.put("glCreditAccount", spec.glCreditAccount());
-            response.put("gitCommitHash", commitHash);
-            response.putAll(extras);
-            return response;
+            return new VippsCheckoutReceiptDto(
+                    (String) gatewayResult.get("pluginName"),
+                    (String) gatewayResult.get("bundleSymbolicName"),
+                    (String) gatewayResult.get("agreementId"),
+                    (String) gatewayResult.get("vippsReferenceId"),
+                    (String) gatewayResult.get("chargeId"),
+                    (String) gatewayResult.get("redirectUrl"),
+                    (String) gatewayResult.get("merchantName"),
+                    (String) gatewayResult.get("merchantCvr"),
+                    (String) gatewayResult.get("apiBaseUrl"),
+                    (String) gatewayResult.get("payoutIban"),
+                    (String) gatewayResult.get("vippsMsn"),
+                    (String) gatewayResult.get("grantedRole"),
+                    (String) gatewayResult.get("keycloakRealmRole"),
+                    "PAID",
+                    clientUuid.toString(),
+                    spec.productType(),
+                    spec.planName(),
+                    spec.amount(),
+                    currency,
+                    paymentMethod,
+                    maskedInstrument,
+                    invoiceId,
+                    subscriptionId,
+                    journalEntryId,
+                    spec.glCreditAccount(),
+                    commitHash,
+                    prepaidSavingsDto,
+                    subscriptionDto
+            );
         }
 
-        public Map<String, Object> chargeVippsAgreement(String agreementId, Authentication auth) {
+        public VippsAgreementItemDto chargeVippsAgreement(String agreementId, Authentication auth) {
             Map<String, Object> existing = vippsPlugin.getAgreement(agreementId);
             ErrorCode.NOT_FOUND.require(existing != null, "Vipps agreement not found: " + agreementId);
             UUID clientUuid = UUID.fromString((String) existing.get("clientUuid"));
@@ -1961,10 +2320,10 @@ public final class FinanceFeature {
             updatedAgreement.put("invoiceId", invoiceId);
             updatedAgreement.put("journalEntryId", glEntry.get("journalEntryId"));
             updatedAgreement.put("gitCommitHash", commitHash);
-            return updatedAgreement;
+            return toVippsAgreementItemDto(updatedAgreement);
         }
 
-        public Map<String, Object> cancelVippsAgreement(String agreementId, Authentication auth) {
+        public VippsAgreementItemDto cancelVippsAgreement(String agreementId, Authentication auth) {
             Map<String, Object> existing = vippsPlugin.getAgreement(agreementId);
             ErrorCode.NOT_FOUND.require(existing != null, "Vipps agreement not found: " + agreementId);
             UUID clientUuid = UUID.fromString((String) existing.get("clientUuid"));
@@ -1983,10 +2342,10 @@ public final class FinanceFeature {
                     null
             );
             stopped.put("gitCommitHash", commitHash);
-            return stopped;
+            return toVippsAgreementItemDto(stopped);
         }
 
-        public Map<String, Object> getCommitSnapshot(String commitHash, Authentication auth) {
+        public FinanceCommitSnapshotDto getCommitSnapshot(String commitHash, Authentication auth) {
             UUID callerUuid = extractUserUuid(auth);
             Map<String, Object> snapshot = financeGitService.getCommitSnapshot(commitHash);
             ErrorCode.NOT_FOUND.require(snapshot != null, "Finance commit not found: " + commitHash);
@@ -1998,25 +2357,214 @@ public final class FinanceFeature {
                         "Client is not permitted to inspect another client's voucher commit"
                 );
             }
-            return snapshot;
+            return new FinanceCommitSnapshotDto(
+                    (String) snapshot.get("commitHash"),
+                    (String) snapshot.get("fullHash"),
+                    (String) snapshot.get("message"),
+                    (String) snapshot.get("author"),
+                    (String) snapshot.get("timestamp"),
+                    (String) snapshot.get("generalLedgerSnapshot")
+            );
         }
 
-        public List<Map<String, Object>> listInvoicesForCaller(Authentication auth) {
+        public List<FinanceInvoiceItemDto> listInvoicesForCaller(Authentication auth) {
             UUID callerUuid = extractUserUuid(auth);
             List<Map<String, Object>> rawInvoices = isTherapist(auth)
                     ? killBillClient.getAllInvoices()
                     : killBillClient.getClientInvoices(callerUuid);
-            List<Map<String, Object>> result = new ArrayList<>(rawInvoices.size());
+            List<FinanceInvoiceItemDto> result = new ArrayList<>(rawInvoices.size());
             for (Map<String, Object> inv : rawInvoices) {
-                Map<String, Object> enriched = new LinkedHashMap<>(inv);
                 String invoiceId = (String) inv.get("invoiceId");
-                enriched.put("id", invoiceId);
-                enriched.put("invoiceNumber", invoiceId);
-                enriched.put("amountGrossDkk", inv.get("amount"));
-                enriched.put("gitCommitHash", invoiceCommitHashes.get(invoiceId));
-                result.add(enriched);
+                result.add(toInvoiceItemDto(
+                        inv,
+                        (BigDecimal) inv.get("amount"),
+                        null,
+                        null,
+                        null,
+                        null,
+                        invoiceCommitHashes.get(invoiceId)
+                ));
             }
             return result;
+        }
+
+        private static FinanceInvoiceItemDto toInvoiceItemDto(
+                Map<String, Object> inv,
+                BigDecimal amountGrossDkk,
+                String journalEntryId,
+                String settlementJournalEntryId,
+                String reversalJournalEntryId,
+                String referencedInvoiceCommitHash,
+                String gitCommitHash
+        ) {
+            String invoiceId = (String) inv.get("invoiceId");
+            return new FinanceInvoiceItemDto(
+                    invoiceId,
+                    invoiceId,
+                    invoiceId,
+                    (String) inv.get("accountId"),
+                    (String) inv.get("clientUuid"),
+                    (String) inv.get("description"),
+                    (BigDecimal) inv.get("amount"),
+                    amountGrossDkk,
+                    (BigDecimal) inv.get("refundedAmount"),
+                    (String) inv.get("currency"),
+                    (String) inv.get("status"),
+                    (String) inv.get("paymentId"),
+                    (String) inv.get("appointmentUuid"),
+                    (String) inv.get("createdAt"),
+                    (String) inv.get("creditNoteId"),
+                    (String) inv.get("refundReason"),
+                    journalEntryId,
+                    settlementJournalEntryId,
+                    reversalJournalEntryId,
+                    referencedInvoiceCommitHash,
+                    gitCommitHash
+            );
+        }
+
+        private static PrepaidSavingsDto toPrepaidSavingsDto(
+                Map<String, Object> savings,
+                String invoiceId,
+                String gitCommitHash
+        ) {
+            return new PrepaidSavingsDto(
+                    (String) savings.get("savingsAccountId"),
+                    (String) savings.get("clientUuid"),
+                    (BigDecimal) savings.get("balance"),
+                    ((Number) savings.get("remainingClips")).intValue(),
+                    (BigDecimal) savings.get("clipUnitPrice"),
+                    (String) savings.get("currency"),
+                    (String) savings.get("updatedAt"),
+                    (String) savings.get("journalEntryId"),
+                    (BigDecimal) savings.get("deductedAmount"),
+                    invoiceId,
+                    gitCommitHash
+            );
+        }
+
+        private static FinanceSubscriptionDto toSubscriptionDto(
+                Map<String, Object> sub,
+                String journalEntryId,
+                String gitCommitHash
+        ) {
+            return new FinanceSubscriptionDto(
+                    (String) sub.get("subscriptionId"),
+                    (String) sub.get("accountId"),
+                    (String) sub.get("clientUuid"),
+                    (String) sub.get("planName"),
+                    (BigDecimal) sub.get("monthlyAmount"),
+                    (String) sub.get("currency"),
+                    (String) sub.get("status"),
+                    (String) sub.get("initialInvoiceId"),
+                    (String) sub.get("createdAt"),
+                    journalEntryId,
+                    gitCommitHash
+            );
+        }
+
+        private static InstallmentPlanDto toInstallmentPlanDto(
+                Map<String, Object> loan,
+                String invoiceId,
+                String gitCommitHash
+        ) {
+            return new InstallmentPlanDto(
+                    (String) loan.get("loanId"),
+                    (String) loan.get("clientUuid"),
+                    (String) loan.get("description"),
+                    (BigDecimal) loan.get("principalAmount"),
+                    (BigDecimal) loan.get("remainingPrincipal"),
+                    ((Number) loan.get("installmentsCount")).intValue(),
+                    ((Number) loan.get("paidInstallments")).intValue(),
+                    (BigDecimal) loan.get("installmentAmount"),
+                    (String) loan.get("currency"),
+                    (String) loan.get("status"),
+                    (String) loan.get("journalEntryId"),
+                    (String) loan.get("createdAt"),
+                    (BigDecimal) loan.get("paidAmount"),
+                    (String) loan.get("repaymentJournalEntryId"),
+                    invoiceId,
+                    gitCommitHash
+            );
+        }
+
+        private static FinanceGitCommitDto toGitCommitDto(Map<String, Object> item) {
+            return new FinanceGitCommitDto(
+                    (String) item.get("commitHash"),
+                    (String) item.get("fullHash"),
+                    (String) item.get("message"),
+                    (String) item.get("author"),
+                    (String) item.get("timestamp"),
+                    (String) item.get("snapshot")
+            );
+        }
+
+        private static VippsTierConfigDto toVippsTierConfigDto(Map<String, Object> tier) {
+            return new VippsTierConfigDto(
+                    (String) tier.get("productType"),
+                    (String) tier.get("planName"),
+                    (BigDecimal) tier.get("amountDkk"),
+                    (String) tier.get("payoutIban"),
+                    (String) tier.get("vippsMsn"),
+                    (String) tier.get("glAccount"),
+                    (String) tier.get("grantedRole")
+            );
+        }
+
+        private static VippsAgreementItemDto toVippsAgreementItemDto(Map<String, Object> agr) {
+            return new VippsAgreementItemDto(
+                    (String) agr.get("agreementId"),
+                    (String) agr.get("subscriptionId"),
+                    (String) agr.get("clientUuid"),
+                    (String) agr.get("productType"),
+                    (String) agr.get("planName"),
+                    (BigDecimal) agr.get("amountDkk"),
+                    (String) agr.get("currency"),
+                    (String) agr.get("paymentMethod"),
+                    (String) agr.get("maskedInstrument"),
+                    (String) agr.get("payoutIban"),
+                    (String) agr.get("vippsMsn"),
+                    (String) agr.get("glCreditAccount"),
+                    (String) agr.get("grantedRole"),
+                    (String) agr.get("keycloakRealmRole"),
+                    (String) agr.get("status"),
+                    agr.get("chargeCount") != null ? ((Number) agr.get("chargeCount")).intValue() : null,
+                    (String) agr.get("lastChargeId"),
+                    (String) agr.get("createdAt"),
+                    (String) agr.get("gitCommitHash"),
+                    (String) agr.get("invoiceId"),
+                    (String) agr.get("journalEntryId")
+            );
+        }
+
+        @SuppressWarnings("unchecked")
+        private static VippsConfigDto toVippsConfigDto(Map<String, Object> cfg) {
+            Map<String, Object> tiersMap = (Map<String, Object>) cfg.get("tiers");
+            VippsTiersDto tiers = new VippsTiersDto(
+                    toVippsTierConfigDto((Map<String, Object>) tiersMap.get("THERAPIST_ACCESS")),
+                    toVippsTierConfigDto((Map<String, Object>) tiersMap.get("MANAGEMENT_ACCESS"))
+            );
+            List<Map<String, Object>> rawAgreements = (List<Map<String, Object>>) cfg.get("agreements");
+            List<VippsAgreementItemDto> agreements = rawAgreements.stream()
+                    .map(FinanceService::toVippsAgreementItemDto)
+                    .toList();
+            return new VippsConfigDto(
+                    (String) cfg.get("bundleSymbolicName"),
+                    (String) cfg.get("bundleVersion"),
+                    (String) cfg.get("pluginName"),
+                    (String) cfg.get("apiBaseUrl"),
+                    (String) cfg.get("merchantName"),
+                    (String) cfg.get("merchantCvr"),
+                    Boolean.TRUE.equals(cfg.get("remoteEnabled")),
+                    (String) cfg.get("clinicPayoutIban"),
+                    (String) cfg.get("clinicVippsMsn"),
+                    (BigDecimal) cfg.get("singleSessionAmountDkk"),
+                    (BigDecimal) cfg.get("subscriptionAmountDkk"),
+                    (BigDecimal) cfg.get("clipCardAmountDkk"),
+                    tiers,
+                    (List<String>) cfg.get("grantedRoles"),
+                    agreements
+            );
         }
 
         private void requireTherapist(Authentication auth) {
@@ -2074,9 +2622,8 @@ public final class FinanceFeature {
             }
         }
 
-        private BigDecimal parsePositiveAmount(Object raw, String fieldName) {
-            ErrorCode.BAD_REQUEST.require(raw != null, "Missing amount field: " + fieldName);
-            BigDecimal value = new BigDecimal(String.valueOf(raw));
+        private BigDecimal requirePositiveAmount(BigDecimal value, String fieldName) {
+            ErrorCode.BAD_REQUEST.require(value != null, "Missing amount field: " + fieldName);
             ErrorCode.BAD_REQUEST.require(
                     value.compareTo(BigDecimal.ZERO) > 0,
                     "Amount must be positive: " + fieldName
@@ -2084,11 +2631,11 @@ public final class FinanceFeature {
             return value;
         }
 
-        private String parseString(Object raw, String fallback) {
+        private String parseString(String raw, String fallback) {
             if (raw == null) {
                 return fallback;
             }
-            String text = String.valueOf(raw).trim();
+            String text = raw.trim();
             return text.isEmpty() ? fallback : text;
         }
     }
@@ -2109,20 +2656,20 @@ public final class FinanceFeature {
         }
 
         @GetMapping
-        public ResponseEntity<List<Map<String, Object>>> listInvoices(Authentication auth) {
+        public ResponseEntity<List<FinanceInvoiceItemDto>> listInvoices(Authentication auth) {
             return ResponseEntity.ok(financeService.listInvoicesForCaller(auth));
         }
 
         @PostMapping
-        public ResponseEntity<Map<String, Object>> createInvoice(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<FinanceInvoiceItemDto> createInvoice(
+                @RequestBody SessionBillingRequestDto payload,
                 Authentication auth
         ) {
             return billSingleSession(payload, auth);
         }
 
         @GetMapping("/client/{clientUuid}/overview")
-        public ResponseEntity<Map<String, Object>> getClientFinanceOverview(
+        public ResponseEntity<ClientFinanceOverviewDto> getClientFinanceOverview(
                 @PathVariable UUID clientUuid,
                 Authentication auth
         ) {
@@ -2130,8 +2677,8 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/invoices/session")
-        public ResponseEntity<Map<String, Object>> billSingleSession(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<FinanceInvoiceItemDto> billSingleSession(
+                @RequestBody SessionBillingRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -2139,17 +2686,17 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/invoices/{invoiceId}/refund")
-        public ResponseEntity<Map<String, Object>> refundInvoice(
+        public ResponseEntity<FinanceInvoiceItemDto> refundInvoice(
                 @PathVariable String invoiceId,
-                @RequestBody Map<String, Object> payload,
+                @RequestBody(required = false) RefundInvoiceRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.ok(financeService.refundInvoice(invoiceId, payload, auth));
         }
 
         @PostMapping("/prepaid/topup")
-        public ResponseEntity<Map<String, Object>> topUpPrepaidCard(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<PrepaidSavingsDto> topUpPrepaidCard(
+                @RequestBody PrepaidTopUpRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -2157,16 +2704,16 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/prepaid/consume")
-        public ResponseEntity<Map<String, Object>> consumePrepaidClip(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<PrepaidSavingsDto> consumePrepaidClip(
+                @RequestBody PrepaidConsumeRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.ok(financeService.consumePrepaidClip(payload, auth));
         }
 
         @PostMapping("/subscriptions")
-        public ResponseEntity<Map<String, Object>> createSubscription(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<FinanceSubscriptionDto> createSubscription(
+                @RequestBody CreateSubscriptionRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -2174,8 +2721,8 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/installment-plans")
-        public ResponseEntity<Map<String, Object>> createInstallmentPlan(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<InstallmentPlanDto> createInstallmentPlan(
+                @RequestBody CreateInstallmentPlanRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -2183,21 +2730,21 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/installment-plans/{planId}/repay")
-        public ResponseEntity<Map<String, Object>> repayInstallment(
+        public ResponseEntity<InstallmentPlanDto> repayInstallment(
                 @PathVariable String planId,
-                @RequestBody Map<String, Object> payload,
+                @RequestBody(required = false) RepayInstallmentRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.ok(financeService.repayInstallment(planId, payload, auth));
         }
 
         @GetMapping("/ledger/summary")
-        public ResponseEntity<Map<String, Object>> getGeneralLedgerSummary(Authentication auth) {
+        public ResponseEntity<GeneralLedgerSummaryDto> getGeneralLedgerSummary(Authentication auth) {
             return ResponseEntity.ok(financeService.getGeneralLedgerSummary(auth));
         }
 
         @GetMapping("/ledger/commits/{commitHash}")
-        public ResponseEntity<Map<String, Object>> getCommitSnapshot(
+        public ResponseEntity<FinanceCommitSnapshotDto> getCommitSnapshot(
                 @PathVariable String commitHash,
                 Authentication auth
         ) {
@@ -2205,13 +2752,13 @@ public final class FinanceFeature {
         }
 
         @GetMapping("/vipps/config")
-        public ResponseEntity<Map<String, Object>> getVippsConfig(Authentication auth) {
+        public ResponseEntity<VippsConfigDto> getVippsConfig(Authentication auth) {
             return ResponseEntity.ok(financeService.getVippsConfig(auth));
         }
 
         @PostMapping("/vipps/checkout")
-        public ResponseEntity<Map<String, Object>> vippsCheckout(
-                @RequestBody Map<String, Object> payload,
+        public ResponseEntity<VippsCheckoutReceiptDto> vippsCheckout(
+                @RequestBody VippsCheckoutRequestDto payload,
                 Authentication auth
         ) {
             return ResponseEntity.status(HttpStatus.CREATED)
@@ -2219,7 +2766,7 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/vipps/agreements/{agreementId}/charge")
-        public ResponseEntity<Map<String, Object>> chargeVippsAgreement(
+        public ResponseEntity<VippsAgreementItemDto> chargeVippsAgreement(
                 @PathVariable String agreementId,
                 Authentication auth
         ) {
@@ -2227,7 +2774,7 @@ public final class FinanceFeature {
         }
 
         @PostMapping("/vipps/agreements/{agreementId}/cancel")
-        public ResponseEntity<Map<String, Object>> cancelVippsAgreement(
+        public ResponseEntity<VippsAgreementItemDto> cancelVippsAgreement(
                 @PathVariable String agreementId,
                 Authentication auth
         ) {

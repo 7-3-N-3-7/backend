@@ -2,12 +2,19 @@ package com.platform.features.i18n;
 
 import com.platform.core.BaseDomainCore.DomainException;
 import com.platform.features.i18n.I18nFeature.ClinicDatabaseInitializer;
+import com.platform.features.i18n.I18nFeature.CreateTranslationEntryRequestDto;
+import com.platform.features.i18n.I18nFeature.DeleteLocaleResponseDto;
 import com.platform.features.i18n.I18nFeature.I18nController;
 import com.platform.features.i18n.I18nFeature.I18nDictionary;
 import com.platform.features.i18n.I18nFeature.I18nDictionaryDto;
 import com.platform.features.i18n.I18nFeature.I18nDictionaryRepository;
 import com.platform.features.i18n.I18nFeature.I18nService;
+import com.platform.features.i18n.I18nFeature.LocaleSummaryDto;
+import com.platform.features.i18n.I18nFeature.ReplaceTranslationsRequestDto;
+import com.platform.features.i18n.I18nFeature.TranslationEntryDto;
 import com.platform.features.i18n.I18nFeature.TranslationUpdateRequest;
+import com.platform.features.i18n.I18nFeature.UpdateLocaleStatusRequestDto;
+import com.platform.features.i18n.I18nFeature.UpsertLocaleRequestDto;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -165,8 +172,17 @@ public class I18nServiceTest {
         when(repository.findAll()).thenReturn(new ArrayList<>(List.of(daDict, partialDict, nullLocaleDict)));
         Assertions.assertEquals(3, i18nService.getAllDictionaries().size());
 
-        var summaries = i18nService.getLocaleSummaries("da");
+        List<LocaleSummaryDto> summaries = i18nService.getLocaleSummaries("da");
         Assertions.assertEquals(2, summaries.size());
+        LocaleSummaryDto s0 = summaries.get(0);
+        Assertions.assertEquals("da", s0.locale());
+        Assertions.assertNotNull(s0.displayName());
+        Assertions.assertNotNull(s0.flag());
+        Assertions.assertEquals(Boolean.TRUE, s0.published());
+        Assertions.assertEquals(s0.translatedCount(), s0.totalReferenceKeys());
+        Assertions.assertEquals(s0.totalKeysInDoc(), s0.totalReferenceKeys());
+        Assertions.assertEquals(0, s0.missingCount());
+        Assertions.assertEquals(100, s0.completionPct());
 
         when(repository.findByLocale("unknown")).thenReturn(Optional.empty());
         when(repository.findByLocale("en")).thenReturn(Optional.empty());
@@ -177,23 +193,33 @@ public class I18nServiceTest {
 
         // 6. Direct I18nController endpoint tests
         Assertions.assertEquals(200, i18nController.getLocales("da").getStatusCode().value());
-        Assertions.assertThrows(DomainException.class, () -> i18nController.createOrUpdateLocale(Map.of("locale", "   ")));
-        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(Map.of(
-                "locale", "de",
-                "displayName", "Deutsch",
-                "flag", "🇩🇪",
-                "published", true,
-                "cloneFromLocale", "da",
-                "copyValues", true
+        Assertions.assertThrows(DomainException.class, () -> i18nController.createOrUpdateLocale(null));
+        Assertions.assertThrows(DomainException.class, () -> i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto("   ", null, null, null, null, null)));
+        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto(
+                "de",
+                "Deutsch",
+                "🇩🇪",
+                true,
+                "da",
+                true
         )).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(Map.of("locale", "it")).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.updateLocaleStatus("da", Map.of("published", false, "displayName", "Dansk", "flag", "🇩🇰")).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.updateLocaleStatus("da", Map.of()).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.deleteLocale("da").getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.getRawDocument("da").getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto("it", null, null, null, null, null)).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.updateLocaleStatus("da", new UpdateLocaleStatusRequestDto(false, "Dansk", "🇩🇰")).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.updateLocaleStatus("da", null).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.updateLocaleStatus("da", new UpdateLocaleStatusRequestDto(null, null, null)).getStatusCode().value());
+        ResponseEntity<DeleteLocaleResponseDto> delLocaleResp = i18nController.deleteLocale("da");
+        Assertions.assertEquals(200, delLocaleResp.getStatusCode().value());
+        Assertions.assertEquals("da", delLocaleResp.getBody().deletedLocale());
+        ResponseEntity<I18nDictionaryDto> rawDocResp = i18nController.getRawDocument("da");
+        Assertions.assertEquals(200, rawDocResp.getStatusCode().value());
+        Assertions.assertNotNull(rawDocResp.getBody().displayName());
+        Assertions.assertNotNull(rawDocResp.getBody().flag());
+        Assertions.assertNotNull(rawDocResp.getBody().published());
+        Assertions.assertNotNull(rawDocResp.getBody().updatedAt());
+        Assertions.assertNotNull(rawDocResp.getBody().translations());
         Assertions.assertEquals(404, i18nController.getRawDocument("unknown").getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.replaceRawTranslations("da", Map.of("translations", new HashMap<>(Map.of("a", "b")))).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.replaceRawTranslations("da", new HashMap<>(Map.of("a", "b"))).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.replaceRawTranslations("da", new ReplaceTranslationsRequestDto(new HashMap<>(Map.of("a", "b")))).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.replaceRawTranslations("da", null).getStatusCode().value());
         Assertions.assertEquals(200, i18nController.deleteTranslationKey("da", "a").getStatusCode().value());
 
         // 7. Extra branches in I18nService, I18nDictionary, I18nDictionaryDto & ClinicDatabaseInitializer
@@ -229,8 +255,8 @@ public class I18nServiceTest {
         I18nDictionary dictWithMeta = new I18nDictionary("nl", "Nederlands", "🇳🇱", true, new HashMap<>());
         when(repository.findByLocale("nl")).thenReturn(Optional.of(dictWithMeta));
         i18nService.createOrUpdateLocale("nl", null, null, null, "da", false);
-        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(Map.of("locale", "nl", "copyValues", false)).getStatusCode().value());
-        Assertions.assertEquals(200, i18nController.replaceRawTranslations("nl", Map.of("translations", "not-a-map")).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.createOrUpdateLocale(new UpsertLocaleRequestDto("nl", null, null, null, null, false)).getStatusCode().value());
+        Assertions.assertEquals(200, i18nController.replaceRawTranslations("nl", new ReplaceTranslationsRequestDto(null)).getStatusCode().value());
 
         I18nDictionary existingNonBlankDict = new I18nDictionary("fr", "Français", "🇫🇷", true, new LinkedHashMap<>(Map.of("k1", "   ")));
         I18nDictionary sourceCloneDict = new I18nDictionary("en", "English", "🇬🇧", true, new LinkedHashMap<>(Map.of("k1", "Val1")));
@@ -276,33 +302,46 @@ public class I18nServiceTest {
         I18nDictionary nullLocaleDict = new I18nDictionary(null, Map.of("x", "y"));
         when(repository.findAll()).thenReturn(new ArrayList<>(List.of(daDict, nullLocaleDict)));
 
-        List<Map<String, Object>> entries = i18nController.getAllEntries().getBody();
+        List<TranslationEntryDto> entries = i18nController.getAllEntries().getBody();
         Assertions.assertNotNull(entries);
         Assertions.assertEquals(2, entries.size());
-        Assertions.assertEquals("da::portal.welcome", entries.get(0).get("id"));
-        Assertions.assertEquals("portal", entries.get(0).get("namespace"));
-        Assertions.assertNull(entries.get(0).get("updatedAt"));
-        Assertions.assertEquals("Common", entries.get(1).get("namespace"));
+        Assertions.assertEquals("da::portal.welcome", entries.get(0).id());
+        Assertions.assertEquals("da", entries.get(0).locale());
+        Assertions.assertEquals("portal", entries.get(0).namespace());
+        Assertions.assertEquals("portal.welcome", entries.get(0).translationKey());
+        Assertions.assertEquals("Velkommen", entries.get(0).translationValue());
+        Assertions.assertNull(entries.get(0).updatedAt());
+        Assertions.assertEquals("Common", entries.get(1).namespace());
 
         // Create entry validation errors
+        Assertions.assertThrows(DomainException.class, () -> i18nController.createEntry(null));
         Assertions.assertThrows(DomainException.class, () ->
-                i18nController.createEntry(Map.of("locale", "", "translationKey", "k", "translationValue", "v"))
+                i18nController.createEntry(new CreateTranslationEntryRequestDto(null, "k", "v"))
         );
         Assertions.assertThrows(DomainException.class, () ->
-                i18nController.createEntry(Map.of("locale", "da", "translationKey", "", "translationValue", "v"))
+                i18nController.createEntry(new CreateTranslationEntryRequestDto("", "k", "v"))
         );
         Assertions.assertThrows(DomainException.class, () ->
-                i18nController.createEntry(Map.of("locale", "da", "translationKey", "k", "translationValue", ""))
+                i18nController.createEntry(new CreateTranslationEntryRequestDto("da", null, "v"))
+        );
+        Assertions.assertThrows(DomainException.class, () ->
+                i18nController.createEntry(new CreateTranslationEntryRequestDto("da", "", "v"))
+        );
+        Assertions.assertThrows(DomainException.class, () ->
+                i18nController.createEntry(new CreateTranslationEntryRequestDto("da", "k", null))
+        );
+        Assertions.assertThrows(DomainException.class, () ->
+                i18nController.createEntry(new CreateTranslationEntryRequestDto("da", "k", ""))
         );
 
         when(repository.findByLocale("da")).thenReturn(Optional.of(daDict));
-        ResponseEntity<Map<String, Object>> created = i18nController.createEntry(
-                Map.of("locale", "DA", "translationKey", "Common.save", "translationValue", "Gem")
+        ResponseEntity<TranslationEntryDto> created = i18nController.createEntry(
+                new CreateTranslationEntryRequestDto("DA", "Common.save", "Gem")
         );
         Assertions.assertEquals(201, created.getStatusCode().value());
-        Assertions.assertEquals("da::Common.save", created.getBody().get("id"));
-        Assertions.assertEquals("Common", created.getBody().get("namespace"));
-        Assertions.assertNotNull(created.getBody().get("updatedAt"));
+        Assertions.assertEquals("da::Common.save", created.getBody().id());
+        Assertions.assertEquals("Common", created.getBody().namespace());
+        Assertions.assertNotNull(created.getBody().updatedAt());
 
         // Delete entry validation errors & success
         Assertions.assertThrows(DomainException.class, () -> i18nService.deleteTranslationEntryById(null));

@@ -4,6 +4,10 @@ WORKDIR /app
 COPY pom.xml .
 COPY src ./src
 COPY --from=specs . /specs
+<<<<<<< HEAD
+=======
+COPY --from=controlplane sdlc.config.json /sdlc.config.json
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
 RUN mkdir -p /root/.m2 && echo '<?xml version="1.0" encoding="UTF-8"?><toolchains><toolchain><type>jdk</type><provides><version>17</version></provides><configuration><jdkHome>/opt/java/openjdk</jdkHome></configuration></toolchain></toolchains>' > /root/.m2/toolchains.xml
 RUN mvn clean package jacoco:report jacoco:check && \
     mkdir -p /app/reports/backend-coverage /app/reports/backend-cucumber && \

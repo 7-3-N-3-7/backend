@@ -468,7 +468,11 @@ public final class I18nFeature {
                 summary.put("locale", localeCode);
                 summary.put("displayName", (dictionaryEntity.getDisplayName() != null && !dictionaryEntity.getDisplayName().isBlank()) ? dictionaryEntity.getDisplayName() : defaultMeta[0]);
                 summary.put("flag", (dictionaryEntity.getFlag() != null && !dictionaryEntity.getFlag().isBlank()) ? dictionaryEntity.getFlag() : defaultMeta[1]);
+<<<<<<< HEAD
                 summary.put("published", dictionaryEntity.getPublished() != null ? dictionaryEntity.getPublished() : true);
+=======
+                summary.put("published", dictionaryEntity.getPublished());
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
                 summary.put("updatedAt", dictionaryEntity.getUpdatedAt() != null ? dictionaryEntity.getUpdatedAt().toString() : null);
                 summary.put("translatedCount", translatedRefCount);
                 summary.put("totalReferenceKeys", totalReferenceKeys);
@@ -721,9 +725,12 @@ public final class I18nFeature {
                     if (dictionaryEntity.getFlag() == null || dictionaryEntity.getFlag().isBlank()) {
                         dictionaryEntity.setFlag(meta[1]);
                     }
+<<<<<<< HEAD
                     if (dictionaryEntity.getPublished() == null) {
                         dictionaryEntity.setPublished(true);
                     }
+=======
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
                     Map<String, Object> rootTranslations = dictionaryEntity.getTranslations();
                     if (rootTranslations == null) {
                         rootTranslations = new HashMap<>();

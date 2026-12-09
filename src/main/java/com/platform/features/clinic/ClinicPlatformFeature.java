@@ -1492,8 +1492,11 @@ public final class ClinicPlatformFeature {
             }
             if (payload.containsKey("currency") && payload.get("currency") != null && !payload.get("currency").isBlank()) {
                 profile.setCurrency(organisation.getCurrency());
+<<<<<<< HEAD
             } else if (profile.getCurrency() == null || profile.getCurrency().isBlank()) {
                 profile.setCurrency(organisation.getCurrency());
+=======
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
             }
 
             return providerProfileRepository.save(profile);
@@ -1612,9 +1615,13 @@ public final class ClinicPlatformFeature {
 
             ClientProfile clientProfile = therapistUuid != null
                     ? clientProfileRepository.findByUserId(therapistUuid).orElse(null)
+<<<<<<< HEAD
                     : (provider != null && provider.getUserUuid() != null
                             ? clientProfileRepository.findByUserId(provider.getUserUuid()).orElse(null)
                             : null);
+=======
+                    : null;
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
 
             List<String> missing = getMissingProfileFields(provider, organisation, clientProfile);
             ErrorCode.BAD_REQUEST.require(
@@ -1709,9 +1716,13 @@ public final class ClinicPlatformFeature {
 
             ClientProfile clientProfile = therapistUuid != null
                     ? clientProfileRepository.findByUserId(therapistUuid).orElse(null)
+<<<<<<< HEAD
                     : (provider != null && provider.getUserUuid() != null
                             ? clientProfileRepository.findByUserId(provider.getUserUuid()).orElse(null)
                             : null);
+=======
+                    : null;
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
 
             List<String> missing = getMissingProfileFields(provider, organisation, clientProfile);
             ErrorCode.BAD_REQUEST.require(

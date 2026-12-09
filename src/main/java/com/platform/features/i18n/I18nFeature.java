@@ -516,25 +516,6 @@ public final class I18nFeature {
                         ? Math.min(100, (int) Math.round((translatedRefCount * 100.0) / totalReferenceKeys))
                         : (targetFlatMap.isEmpty() ? 0 : 100);
 
-<<<<<<< HEAD
-                Map<String, Object> summary = new LinkedHashMap<>();
-                summary.put("id", dictionaryEntity.getId());
-                summary.put("locale", localeCode);
-                summary.put("displayName", (dictionaryEntity.getDisplayName() != null && !dictionaryEntity.getDisplayName().isBlank()) ? dictionaryEntity.getDisplayName() : defaultMeta[0]);
-                summary.put("flag", (dictionaryEntity.getFlag() != null && !dictionaryEntity.getFlag().isBlank()) ? dictionaryEntity.getFlag() : defaultMeta[1]);
-<<<<<<< HEAD
-                summary.put("published", dictionaryEntity.getPublished() != null ? dictionaryEntity.getPublished() : true);
-=======
-                summary.put("published", dictionaryEntity.getPublished());
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-                summary.put("updatedAt", dictionaryEntity.getUpdatedAt() != null ? dictionaryEntity.getUpdatedAt().toString() : null);
-                summary.put("translatedCount", translatedRefCount);
-                summary.put("totalReferenceKeys", totalReferenceKeys);
-                summary.put("totalKeysInDoc", targetFlatMap.size());
-                summary.put("missingCount", missingKeys.size());
-                summary.put("completionPct", completionPct);
-                summaries.add(summary);
-=======
                 summaries.add(new LocaleSummaryDto(
                         dictionaryEntity.getId(),
                         localeCode,
@@ -548,7 +529,6 @@ public final class I18nFeature {
                         missingKeys.size(),
                         completionPct
                 ));
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
             }
             return summaries;
         }
@@ -782,15 +762,6 @@ public final class I18nFeature {
                     if (dictionaryEntity.getFlag() == null || dictionaryEntity.getFlag().isBlank()) {
                         dictionaryEntity.setFlag(meta[1]);
                     }
-<<<<<<< HEAD
-<<<<<<< HEAD
-                    if (dictionaryEntity.getPublished() == null) {
-                        dictionaryEntity.setPublished(true);
-                    }
-=======
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
                     Map<String, Object> rootTranslations = dictionaryEntity.getTranslations();
                     if (rootTranslations == null) {
                         rootTranslations = new HashMap<>();

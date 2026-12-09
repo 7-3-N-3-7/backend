@@ -19,6 +19,7 @@ import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.config.PlatformCacheService;
 import com.platform.config.PlatformEventService;
 import com.platform.core.BaseDomainCore.BaseRepository;
@@ -124,14 +125,14 @@ public final class AppointmentFeature {
             UUID clientUuid,
             UUID therapistUuid,
             UUID serviceId,
-            String clientName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String clientName,
             String therapistName,
             String organisationName,
             String location,
-            LocalDateTime startTime,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) LocalDateTime startTime,
             LocalDateTime endTime,
             String title,
-            String status,
+            @Schema(allowableValues = {"SCHEDULED", "CONFIRMED", "COMPLETED", "CANCELLED", "NO_SHOW"}) String status,
             String gitCommitHash,
             UUID journalEntryId
     ) implements HasId {
@@ -187,6 +188,44 @@ public final class AppointmentFeature {
         public String getGitCommitHash() { return gitCommitHash; }
         public UUID getJournalEntryId() { return journalEntryId; }
     }
+
+    public record TimefoldSlotSuggestionDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String slot,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String startTime,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String endTime,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean available,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean overlaps,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean inPast,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean withinWorkingHours,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int hardScore,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int softScore,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String score,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String reason,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean recommended
+    ) {}
+
+    public record TimefoldScheduleResponseDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String solver,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID therapistUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String date,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int durationMinutes,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String workingHoursWindow,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean closed,
+            String recommendedSlot,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String solverScore,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) boolean feasible,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<TimefoldSlotSuggestionDto> slots
+    ) {}
+
+    public record AppointmentGitCommitDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String commitHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String fullHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String branch,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String message,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String author,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String timestamp,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String snapshot
+    ) {}
 
     // =========================================================================
     // 2. JPA / MONGO ENTITIES (Implements Identifiable)
@@ -564,7 +603,7 @@ public final class AppointmentFeature {
             this.solverFactory = SolverFactory.create(solverConfig);
         }
 
-        public Map<String, Object> suggestOptimalSlots(
+        public TimefoldScheduleResponseDto suggestOptimalSlots(
                 UUID therapistUuid,
                 LocalDate date,
                 int durationMinutes,
@@ -585,7 +624,7 @@ public final class AppointmentFeature {
             );
         }
 
-        public Map<String, Object> suggestOptimalSlots(
+        public TimefoldScheduleResponseDto suggestOptimalSlots(
                 UUID therapistUuid,
                 LocalDate date,
                 int durationMinutes,
@@ -612,18 +651,18 @@ public final class AppointmentFeature {
 
             List<CandidateSlot> candidateSlots = buildCandidateSlots(date, effectiveDuration, now, normalWindows, solverWindows);
             if (candidateSlots.isEmpty()) {
-                Map<String, Object> closedResult = new LinkedHashMap<>();
-                closedResult.put("solver", "Timefold Solver 1.16.0");
-                closedResult.put("therapistUuid", therapistUuid);
-                closedResult.put("date", date.toString());
-                closedResult.put("durationMinutes", effectiveDuration);
-                closedResult.put("workingHoursWindow", workingHoursSummary);
-                closedResult.put("closed", normalWindows.isEmpty());
-                closedResult.put("recommendedSlot", null);
-                closedResult.put("solverScore", "0hard/0soft");
-                closedResult.put("feasible", false);
-                closedResult.put("slots", List.of());
-                return closedResult;
+                return new TimefoldScheduleResponseDto(
+                        "Timefold Solver 1.16.0",
+                        therapistUuid,
+                        date.toString(),
+                        effectiveDuration,
+                        workingHoursSummary,
+                        normalWindows.isEmpty(),
+                        null,
+                        "0hard/0soft",
+                        false,
+                        List.of()
+                );
             }
 
             BookingAssignment assignment = new BookingAssignment(
@@ -644,38 +683,51 @@ public final class AppointmentFeature {
             TherapistScheduleSolution solved = solverFactory.buildSolver().solve(problem);
             HardSoftScore bestScore = solved.getScore();
 
-            List<Map<String, Object>> evaluatedSlots = new ArrayList<>();
+            List<TimefoldSlotSuggestionDto> evaluatedSlots = new ArrayList<>();
             for (CandidateSlot candidate : candidateSlots) {
                 evaluatedSlots.add(evaluateCandidateSlot(
                         candidate, date, preferredDateTime, existingFacts, includeOutsideHours
                 ));
             }
 
-            List<Map<String, Object>> rankedAvailable = evaluatedSlots.stream()
-                    .filter(s -> Boolean.TRUE.equals(s.get("available")))
-                    .sorted(Comparator.comparingInt((Map<String, Object> s) -> (Integer) s.get("softScore")).reversed())
+            List<TimefoldSlotSuggestionDto> rankedAvailable = evaluatedSlots.stream()
+                    .filter(TimefoldSlotSuggestionDto::available)
+                    .sorted(Comparator.comparingInt(TimefoldSlotSuggestionDto::softScore).reversed())
                     .collect(Collectors.toList());
 
             String recommendedSlotStr = !rankedAvailable.isEmpty()
-                    ? String.valueOf(rankedAvailable.get(0).get("slot"))
+                    ? rankedAvailable.get(0).slot()
                     : null;
 
-            for (Map<String, Object> slotInfo : evaluatedSlots) {
-                slotInfo.put("recommended", recommendedSlotStr != null && recommendedSlotStr.equals(slotInfo.get("slot")));
-            }
+            List<TimefoldSlotSuggestionDto> finalSlots = evaluatedSlots.stream()
+                    .map(s -> new TimefoldSlotSuggestionDto(
+                            s.slot(),
+                            s.startTime(),
+                            s.endTime(),
+                            s.available(),
+                            s.overlaps(),
+                            s.inPast(),
+                            s.withinWorkingHours(),
+                            s.hardScore(),
+                            s.softScore(),
+                            s.score(),
+                            s.reason(),
+                            recommendedSlotStr != null && recommendedSlotStr.equals(s.slot())
+                    ))
+                    .collect(Collectors.toList());
 
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("solver", "Timefold Solver 1.16.0");
-            result.put("therapistUuid", therapistUuid);
-            result.put("date", date.toString());
-            result.put("durationMinutes", effectiveDuration);
-            result.put("workingHoursWindow", workingHoursSummary);
-            result.put("closed", false);
-            result.put("recommendedSlot", recommendedSlotStr);
-            result.put("solverScore", String.valueOf(bestScore));
-            result.put("feasible", recommendedSlotStr != null);
-            result.put("slots", evaluatedSlots);
-            return result;
+            return new TimefoldScheduleResponseDto(
+                    "Timefold Solver 1.16.0",
+                    therapistUuid,
+                    date.toString(),
+                    effectiveDuration,
+                    workingHoursSummary,
+                    false,
+                    recommendedSlotStr,
+                    String.valueOf(bestScore),
+                    recommendedSlotStr != null,
+                    finalSlots
+            );
         }
 
         public void assertBookingAllowed(
@@ -769,7 +821,7 @@ public final class AppointmentFeature {
             return candidateSlots;
         }
 
-        private Map<String, Object> evaluateCandidateSlot(
+        private TimefoldSlotSuggestionDto evaluateCandidateSlot(
                 CandidateSlot candidate,
                 LocalDate date,
                 LocalDateTime preferredDateTime,
@@ -798,19 +850,20 @@ public final class AppointmentFeature {
                     : adjacentBonus ? "OPTIMAL_ADJACENT_SLOT"
                     : "AVAILABLE";
 
-            Map<String, Object> slotInfo = new LinkedHashMap<>();
-            slotInfo.put("slot", candidate.getId());
-            slotInfo.put("startTime", candidate.getStartTime().toString());
-            slotInfo.put("endTime", candidate.getEndTime().toString());
-            slotInfo.put("available", feasible);
-            slotInfo.put("overlaps", overlaps);
-            slotInfo.put("inPast", candidate.isInPast());
-            slotInfo.put("withinWorkingHours", candidate.isWithinWorkingHours());
-            slotInfo.put("hardScore", hardPenalty);
-            slotInfo.put("softScore", softScore);
-            slotInfo.put("score", hardPenalty + "hard/" + softScore + "soft");
-            slotInfo.put("reason", reason);
-            return slotInfo;
+            return new TimefoldSlotSuggestionDto(
+                    candidate.getId(),
+                    candidate.getStartTime().toString(),
+                    candidate.getEndTime().toString(),
+                    feasible,
+                    overlaps,
+                    candidate.isInPast(),
+                    candidate.isWithinWorkingHours(),
+                    hardPenalty,
+                    softScore,
+                    hardPenalty + "hard/" + softScore + "soft",
+                    reason,
+                    false
+            );
         }
 
         private boolean fitsAnyWindow(List<TimeWindowFact> windows, LocalDateTime start, LocalDateTime end) {
@@ -1172,7 +1225,7 @@ public final class AppointmentFeature {
             return appointmentRepository.findByTherapistUuid(therapistUuid);
         }
 
-        public Map<String, Object> getTimefoldSlotSuggestions(
+        public TimefoldScheduleResponseDto getTimefoldSlotSuggestions(
                 UUID therapistUuid,
                 LocalDate date,
                 int durationMinutes,
@@ -1184,7 +1237,7 @@ public final class AppointmentFeature {
             );
         }
 
-        public Map<String, Object> getTimefoldSlotSuggestions(
+        public TimefoldScheduleResponseDto getTimefoldSlotSuggestions(
                 UUID therapistUuid,
                 LocalDate date,
                 int durationMinutes,
@@ -1431,7 +1484,7 @@ public final class AppointmentFeature {
             );
         }
 
-        public List<Map<String, String>> getAppointmentGitHistory(UUID appointmentId) {
+        public List<AppointmentGitCommitDto> getAppointmentGitHistory(UUID appointmentId) {
             Appointment apt = appointmentRepository.findById(appointmentId)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Appointment not found"));
             if (journalGitService == null || apt.getClientUuid() == null) {
@@ -1450,6 +1503,15 @@ public final class AppointmentFeature {
                         String snapshot = commit.getOrDefault("snapshot", "");
                         return msg.contains(aptIdStr) || snapshot.contains(refTag) || snapshot.contains(aptIdStr);
                     })
+                    .map(commit -> new AppointmentGitCommitDto(
+                            commit.get("commitHash"),
+                            commit.get("fullHash"),
+                            commit.get("branch"),
+                            commit.get("message"),
+                            commit.get("author"),
+                            commit.get("timestamp"),
+                            commit.get("snapshot")
+                    ))
                     .collect(Collectors.toList());
         }
 
@@ -1505,7 +1567,7 @@ public final class AppointmentFeature {
             return ResponseEntity.ok(dtos);
         }
 
-        public ResponseEntity<Map<String, Object>> getTimefoldOptimalSlots(
+        public ResponseEntity<TimefoldScheduleResponseDto> getTimefoldOptimalSlots(
                 UUID therapistUuid,
                 String date,
                 int durationMinutes,
@@ -1516,7 +1578,7 @@ public final class AppointmentFeature {
         }
 
         @GetMapping("/timefold-slots")
-        public ResponseEntity<Map<String, Object>> getTimefoldOptimalSlots(
+        public ResponseEntity<TimefoldScheduleResponseDto> getTimefoldOptimalSlots(
                 @RequestParam UUID therapistUuid,
                 @RequestParam String date,
                 @RequestParam(required = false, defaultValue = "60") int durationMinutes,
@@ -1577,7 +1639,7 @@ public final class AppointmentFeature {
         }
 
         @GetMapping("/{id}/git-history")
-        public ResponseEntity<List<Map<String, String>>> getAppointmentGitHistory(@PathVariable UUID id) {
+        public ResponseEntity<List<AppointmentGitCommitDto>> getAppointmentGitHistory(@PathVariable UUID id) {
             return ResponseEntity.ok(appointmentService.getAppointmentGitHistory(id));
         }
     }

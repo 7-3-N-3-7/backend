@@ -1,18 +1,8 @@
 package com.platform.features.finance;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.core.BaseDomainCore.DomainException;
-import com.platform.features.finance.FinanceFeature.FinanceController;
-import com.platform.features.finance.FinanceFeature.FinanceGitService;
-import com.platform.features.finance.FinanceFeature.FinanceService;
-import com.platform.features.finance.FinanceFeature.FinancialVoucherDto;
-import com.platform.features.finance.FinanceFeature.FineractClient;
-import com.platform.features.finance.FinanceFeature.InvoiceDto;
-import com.platform.features.finance.FinanceFeature.KillBillClient;
-import com.platform.features.finance.FinanceFeature.LedgerSummaryDto;
-import com.platform.features.finance.FinanceFeature.PaymentDto;
-import com.platform.features.finance.FinanceFeature.RefundDto;
-import com.platform.features.finance.FinanceFeature.VippsAgreementDto;
-import com.platform.features.finance.FinanceFeature.VippsMobilePayOsgiPlugin;
+import com.platform.features.finance.FinanceFeature.*;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -133,7 +123,7 @@ class FinanceServiceTest {
     }
 
     @Test
-    void testEndToEndControllerFlowsAndRemoteHttpAdapters() {
+    void testEndToEndControllerFlowsAndRemoteHttpAdapters() throws Exception {
         int port = mockServer.getAddress().getPort();
         String baseUrl = "http://127.0.0.1:" + port;
         killBillClient.setRemoteConfiguration(baseUrl, true);
@@ -145,132 +135,165 @@ class FinanceServiceTest {
         Authentication clientBAuth = createJwtAuth(clientB, "Client B", "client");
 
         // 1. Bill unpaid session (payImmediately = false) and refund unpaid invoice (credits 1200)
-        Map<String, Object> unpaidPayload = new LinkedHashMap<>();
-        unpaidPayload.put("clientUuid", clientA.toString());
-        unpaidPayload.put("amount", "2.00");
-        unpaidPayload.put("payImmediately", false);
-        unpaidPayload.put("description", "   ");
-        ResponseEntity<Map<String, Object>> unpaidResp = financeController.billSingleSession(unpaidPayload, adminAuth);
+        SessionBillingRequestDto unpaidPayload = new SessionBillingRequestDto(
+                clientA.toString(), new BigDecimal("2.00"), null, null, "   ", null, null, false
+        );
+        ResponseEntity<FinanceInvoiceItemDto> unpaidResp = financeController.billSingleSession(unpaidPayload, adminAuth);
         assertEquals(HttpStatus.CREATED, unpaidResp.getStatusCode());
-        String unpaidInvoiceId = (String) unpaidResp.getBody().get("invoiceId");
-        assertEquals("COMMITTED", unpaidResp.getBody().get("status"));
-        assertNull(unpaidResp.getBody().get("settlementJournalEntryId"));
+        String unpaidInvoiceId = unpaidResp.getBody().invoiceId();
+        assertEquals("COMMITTED", unpaidResp.getBody().status());
+        assertNull(unpaidResp.getBody().settlementJournalEntryId());
 
         // Second session for same client reuses existing Kill Bill account
-        Map<String, Object> paidPayload = new LinkedHashMap<>();
-        paidPayload.put("clientUuid", clientA.toString());
-        paidPayload.put("amount", "2.00");
-        paidPayload.put("payImmediately", true);
-        paidPayload.put("clinicalCommitHash", "   ");
-        ResponseEntity<Map<String, Object>> paidResp = financeController.billSingleSession(paidPayload, clientAAuth);
+        SessionBillingRequestDto paidPayload = new SessionBillingRequestDto(
+                clientA.toString(), new BigDecimal("2.00"), null, null, null, null, "   ", true
+        );
+        ResponseEntity<FinanceInvoiceItemDto> paidResp = financeController.billSingleSession(paidPayload, clientAAuth);
 
         // Also test default payImmediately (when key is omitted)
-        Map<String, Object> defaultPayPayload = new LinkedHashMap<>();
-        defaultPayPayload.put("clientUuid", clientA.toString());
-        defaultPayPayload.put("amount", "2.00");
+        SessionBillingRequestDto defaultPayPayload = new SessionBillingRequestDto(
+                clientA.toString(), new BigDecimal("2.00"), null, null, null, null, null, null
+        );
         financeController.billSingleSession(defaultPayPayload, clientAAuth);
         assertEquals(HttpStatus.CREATED, paidResp.getStatusCode());
-        String paidInvoiceId = (String) paidResp.getBody().get("invoiceId");
-        String commitHash = (String) paidResp.getBody().get("gitCommitHash");
-        assertNotNull(paidResp.getBody().get("settlementJournalEntryId"));
+        String paidInvoiceId = paidResp.getBody().invoiceId();
+        String commitHash = paidResp.getBody().gitCommitHash();
+        assertNotNull(paidResp.getBody().settlementJournalEntryId());
 
         // Refund unpaid invoice with custom amount
-        ResponseEntity<Map<String, Object>> refundUnpaidResp = financeController.refundInvoice(
+        ResponseEntity<FinanceInvoiceItemDto> refundUnpaidResp = financeController.refundInvoice(
                 unpaidInvoiceId,
-                Map.of("amount", "2.00", "reason", "Kreditnota ubetalt"),
+                new RefundInvoiceRequestDto(new BigDecimal("2.00"), "Kreditnota ubetalt"),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, refundUnpaidResp.getStatusCode());
-        assertEquals("REFUNDED", refundUnpaidResp.getBody().get("status"));
+        assertEquals("REFUNDED", refundUnpaidResp.getBody().status());
 
-        // Refund paid invoice with default full amount
-        ResponseEntity<Map<String, Object>> refundPaidResp = financeController.refundInvoice(
+        // Refund paid invoice with default full amount (null request and empty request)
+        ResponseEntity<FinanceInvoiceItemDto> refundPaidResp = financeController.refundInvoice(
                 paidInvoiceId,
-                Map.of(),
+                null,
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, refundPaidResp.getStatusCode());
 
         // 2. Prepaid Klippekort top-up & full clip consumption
-        ResponseEntity<Map<String, Object>> topupResp = financeController.topUpPrepaidCard(
-                Map.of("clientUuid", clientA.toString(), "amount", "3.00", "clips", 2),
+        ResponseEntity<PrepaidSavingsDto> topupResp = financeController.topUpPrepaidCard(
+                new PrepaidTopUpRequestDto(clientA.toString(), new BigDecimal("3.00"), 2, null),
                 clientAAuth
         );
         assertEquals(HttpStatus.CREATED, topupResp.getStatusCode());
 
-        // Consume 1 clip, then consume remaining 1 clip
-        ResponseEntity<Map<String, Object>> consume1 = financeController.consumePrepaidClip(
-                Map.of("clientUuid", clientA.toString(), "clips", 1, "appointmentUuid", "apt-1"),
+        // Exercise default clips = 5 when clips is null
+        ResponseEntity<PrepaidSavingsDto> defaultClipsTopup = financeController.topUpPrepaidCard(
+                new PrepaidTopUpRequestDto(clientA.toString(), new BigDecimal("5.00"), null, null),
+                clientAAuth
+        );
+        assertEquals(HttpStatus.CREATED, defaultClipsTopup.getStatusCode());
+
+        // Consume 1 clip (with explicit clips=1, then default clips=null -> 1 clip)
+        ResponseEntity<PrepaidSavingsDto> consume1 = financeController.consumePrepaidClip(
+                new PrepaidConsumeRequestDto(clientA.toString(), 1, "apt-1", null),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, consume1.getStatusCode());
-        assertEquals(1, consume1.getBody().get("remainingClips"));
+        assertEquals(6, consume1.getBody().remainingClips());
 
-        ResponseEntity<Map<String, Object>> consume2 = financeController.consumePrepaidClip(
-                Map.of("clientUuid", clientA.toString(), "clips", 1, "appointmentUuid", "apt-2"),
+        ResponseEntity<PrepaidSavingsDto> consumeDefault = financeController.consumePrepaidClip(
+                new PrepaidConsumeRequestDto(clientA.toString(), null, "apt-default", null),
+                therapistAuth
+        );
+        assertEquals(HttpStatus.OK, consumeDefault.getStatusCode());
+        assertEquals(5, consumeDefault.getBody().remainingClips());
+
+        ResponseEntity<PrepaidSavingsDto> consume2 = financeController.consumePrepaidClip(
+                new PrepaidConsumeRequestDto(clientA.toString(), 5, "apt-2", null),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, consume2.getStatusCode());
-        assertEquals(0, consume2.getBody().get("remainingClips"));
+        assertEquals(0, consume2.getBody().remainingClips());
 
         // Consuming when 0 clips left throws 400 BAD_REQUEST
         DomainException clipEx = assertThrows(DomainException.class, () ->
                 financeController.consumePrepaidClip(
-                        Map.of("clientUuid", clientA.toString(), "clips", 1),
+                        new PrepaidConsumeRequestDto(clientA.toString(), 1, null, null),
                         therapistAuth
                 )
         );
         assertEquals(400, clipEx.getStatus());
 
         // 3. Subscription & Installment Plan (repay custom amount + final installment closing loan)
-        ResponseEntity<Map<String, Object>> subResp = financeController.createSubscription(
-                Map.of("clientUuid", clientA.toString(), "planName", "monthly-care", "monthlyAmount", "3.00"),
+        ResponseEntity<FinanceSubscriptionDto> subResp = financeController.createSubscription(
+                new CreateSubscriptionRequestDto(clientA.toString(), "monthly-care", new BigDecimal("3.00"), null),
                 clientAAuth
         );
         assertEquals(HttpStatus.CREATED, subResp.getStatusCode());
 
-        ResponseEntity<Map<String, Object>> loanResp = financeController.createInstallmentPlan(
-                Map.of("clientUuid", clientA.toString(), "principalAmount", "6.00", "installmentsCount", 2),
+        ResponseEntity<InstallmentPlanDto> loanResp = financeController.createInstallmentPlan(
+                new CreateInstallmentPlanRequestDto(clientA.toString(), null, new BigDecimal("6.00"), 2, null),
                 therapistAuth
         );
         assertEquals(HttpStatus.CREATED, loanResp.getStatusCode());
-        String loanId = (String) loanResp.getBody().get("loanId");
+        String loanId = loanResp.getBody().loanId();
 
-        // First repayment with default installment amount (3.00)
-        ResponseEntity<Map<String, Object>> repay1 = financeController.repayInstallment(
+        // Also cover default installmentsCount = 4 when omitted + non-null payload with null amount
+        ResponseEntity<InstallmentPlanDto> defaultLoanResp = financeController.createInstallmentPlan(
+                new CreateInstallmentPlanRequestDto(clientA.toString(), "4-rater", new BigDecimal("8.00"), null, null),
+                therapistAuth
+        );
+        assertEquals(HttpStatus.CREATED, defaultLoanResp.getStatusCode());
+        assertEquals(4, defaultLoanResp.getBody().installmentsCount());
+        assertEquals(HttpStatus.OK, financeController.repayInstallment(
+                defaultLoanResp.getBody().loanId(), new RepayInstallmentRequestDto(null), clientAAuth
+        ).getStatusCode());
+
+        // First repayment with null payload (default installment amount 3.00)
+        ResponseEntity<InstallmentPlanDto> repay1 = financeController.repayInstallment(
                 loanId,
-                Map.of(),
+                null,
                 clientAAuth
         );
         assertEquals(HttpStatus.OK, repay1.getStatusCode());
-        assertEquals("ACTIVE", repay1.getBody().get("status"));
+        assertEquals("ACTIVE", repay1.getBody().status());
 
         // Second repayment with explicit amount (3.00) closes loan
-        ResponseEntity<Map<String, Object>> repay2 = financeController.repayInstallment(
+        ResponseEntity<InstallmentPlanDto> repay2 = financeController.repayInstallment(
                 loanId,
-                Map.of("amount", "3.00"),
+                new RepayInstallmentRequestDto(new BigDecimal("3.00")),
                 therapistAuth
         );
         assertEquals(HttpStatus.OK, repay2.getStatusCode());
-        assertEquals("CLOSED_OBLIGATIONS_MET", repay2.getBody().get("status"));
+        assertEquals("CLOSED_OBLIGATIONS_MET", repay2.getBody().status());
 
         // 4. Overview, GL Summary, and Commit Snapshot RBAC
-        ResponseEntity<Map<String, Object>> overviewResp = financeController.getClientFinanceOverview(clientA, clientAAuth);
+        ResponseEntity<ClientFinanceOverviewDto> overviewResp = financeController.getClientFinanceOverview(clientA, clientAAuth);
         assertEquals(HttpStatus.OK, overviewResp.getStatusCode());
 
-        ResponseEntity<Map<String, Object>> glSummaryResp = financeController.getGeneralLedgerSummary(therapistAuth);
+        ResponseEntity<GeneralLedgerSummaryDto> glSummaryResp = financeController.getGeneralLedgerSummary(therapistAuth);
         assertEquals(HttpStatus.OK, glSummaryResp.getStatusCode());
 
-        ResponseEntity<Map<String, Object>> snapByTherapist = financeController.getCommitSnapshot(commitHash, therapistAuth);
+        ResponseEntity<FinanceCommitSnapshotDto> snapByTherapist = financeController.getCommitSnapshot(commitHash, therapistAuth);
         assertEquals(HttpStatus.OK, snapByTherapist.getStatusCode());
 
-        ResponseEntity<Map<String, Object>> snapByOwnerClient = financeController.getCommitSnapshot(commitHash, clientAAuth);
+        ResponseEntity<FinanceCommitSnapshotDto> snapByOwnerClient = financeController.getCommitSnapshot(commitHash, clientAAuth);
         assertEquals(HttpStatus.OK, snapByOwnerClient.getStatusCode());
 
         DomainException snapForbidden = assertThrows(DomainException.class, () ->
                 financeController.getCommitSnapshot(commitHash, clientBAuth)
         );
         assertEquals(403, snapForbidden.getStatus());
+
+        // Verify Jackson serialization of full overview, GL summary, and commit snapshot covers all DTO accessors
+        ObjectMapper mapper = new ObjectMapper();
+        assertTrue(mapper.writeValueAsString(overviewResp.getBody()).contains(clientA.toString()));
+        assertTrue(mapper.writeValueAsString(glSummaryResp.getBody()).contains("chartOfAccounts"));
+        assertTrue(mapper.writeValueAsString(snapByTherapist.getBody()).contains(commitHash));
+        assertTrue(mapper.writeValueAsString(refundUnpaidResp.getBody()).contains("REFUNDED"));
+        assertTrue(mapper.writeValueAsString(refundPaidResp.getBody()).contains("REFUNDED"));
+        assertTrue(mapper.writeValueAsString(topupResp.getBody()).contains(clientA.toString()));
+        assertTrue(mapper.writeValueAsString(consume1.getBody()).contains(clientA.toString()));
+        assertTrue(mapper.writeValueAsString(subResp.getBody()).contains("monthly-care"));
+        assertTrue(mapper.writeValueAsString(repay2.getBody()).contains("CLOSED_OBLIGATIONS_MET"));
     }
 
     @Test
@@ -348,25 +371,43 @@ class FinanceServiceTest {
 
         // FinanceService validation errors (400 / 401 / 403 / 404)
         assertThrows(DomainException.class, () ->
-                financeService.billSingleSession(Map.of(), therapistAuth)
+                financeService.billSingleSession(null, therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.billSingleSession(Map.of("clientUuid", "   "), therapistAuth)
+                financeService.billSingleSession(new SessionBillingRequestDto(null, null, null, null, null, null, null, null), therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.billSingleSession(Map.of("clientUuid", "not-a-uuid"), therapistAuth)
+                financeService.billSingleSession(new SessionBillingRequestDto("   ", null, null, null, null, null, null, null), therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.billSingleSession(Map.of("clientUuid", clientA.toString()), therapistAuth)
+                financeService.billSingleSession(new SessionBillingRequestDto("not-a-uuid", null, null, null, null, null, null, null), therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.billSingleSession(Map.of("clientUuid", clientA.toString(), "amount", "0"), therapistAuth)
+                financeService.billSingleSession(new SessionBillingRequestDto(clientA.toString(), null, null, null, null, null, null, null), therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.refundInvoice("UNKNOWN-INV", Map.of(), therapistAuth)
+                financeService.billSingleSession(new SessionBillingRequestDto(clientA.toString(), BigDecimal.ZERO, null, null, null, null, null, null), therapistAuth)
         );
         assertThrows(DomainException.class, () ->
-                financeService.repayInstallment("UNKNOWN-LOAN", Map.of(), therapistAuth)
+                financeService.topUpPrepaidCard(null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.consumePrepaidClip(null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.createSubscription(null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.createInstallmentPlan(null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.processVippsCheckout(null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.refundInvoice("UNKNOWN-INV", null, therapistAuth)
+        );
+        assertThrows(DomainException.class, () ->
+                financeService.repayInstallment("UNKNOWN-LOAN", null, therapistAuth)
         );
         assertThrows(DomainException.class, () ->
                 financeService.getCommitSnapshot("deadbeef", therapistAuth)
@@ -457,43 +498,43 @@ class FinanceServiceTest {
     }
 
     @Test
-    void testRootInvoiceListAndCreateEndpoints() {
+    void testRootInvoiceListAndCreateEndpoints() throws Exception {
         // Root GET /api/v1/finance & POST /api/v1/finance (listInvoices & createInvoice)
         Authentication therapistJwtAuth = createJwtAuth(therapistUuid, "Behandler Bo", "therapist");
         Authentication clientAJwtAuth = createJwtAuth(clientA, "Anders Sand", "client");
         Authentication clientBJwtAuth = createJwtAuth(clientB, "Anden Klient", "client");
         financeService.resetAll();
 
-        ResponseEntity<Map<String, Object>> createdA = financeController.createInvoice(
-                Map.of("clientUuid", clientA.toString(), "amountGrossDkk", "2", "description", "Session A"),
+        ResponseEntity<FinanceInvoiceItemDto> createdA = financeController.createInvoice(
+                new SessionBillingRequestDto(clientA.toString(), null, new BigDecimal("2"), null, "Session A", null, null, null),
                 therapistJwtAuth
         );
         assertEquals(HttpStatus.CREATED, createdA.getStatusCode());
-        assertNotNull(createdA.getBody().get("id"));
-        assertEquals(new BigDecimal("2"), createdA.getBody().get("amountGrossDkk"));
+        assertNotNull(createdA.getBody().id());
+        assertEquals(new BigDecimal("2"), createdA.getBody().amountGrossDkk());
 
-        ResponseEntity<Map<String, Object>> createdB = financeController.createInvoice(
-                Map.of("clientUuid", clientB.toString(), "amount", "3", "description", "Session B"),
+        ResponseEntity<FinanceInvoiceItemDto> createdB = financeController.createInvoice(
+                new SessionBillingRequestDto(clientB.toString(), new BigDecimal("3"), null, null, "Session B", null, null, null),
                 therapistJwtAuth
         );
         assertEquals(HttpStatus.CREATED, createdB.getStatusCode());
 
-        List<Map<String, Object>> therapistInvoices = financeController.listInvoices(therapistJwtAuth).getBody();
+        List<FinanceInvoiceItemDto> therapistInvoices = financeController.listInvoices(therapistJwtAuth).getBody();
         assertNotNull(therapistInvoices);
         assertEquals(2, therapistInvoices.size());
 
-        List<Map<String, Object>> clientAInvoices = financeController.listInvoices(clientAJwtAuth).getBody();
+        List<FinanceInvoiceItemDto> clientAInvoices = financeController.listInvoices(clientAJwtAuth).getBody();
         assertNotNull(clientAInvoices);
         assertEquals(1, clientAInvoices.size());
-        assertEquals("Session A", clientAInvoices.get(0).get("description"));
+        assertEquals("Session A", clientAInvoices.get(0).description());
 
-        List<Map<String, Object>> clientBInvoices = financeController.listInvoices(clientBJwtAuth).getBody();
+        List<FinanceInvoiceItemDto> clientBInvoices = financeController.listInvoices(clientBJwtAuth).getBody();
         assertNotNull(clientBInvoices);
         assertEquals(1, clientBInvoices.size());
     }
 
     @Test
-    void testVippsMobilePayOsgiCheckoutAccessRoutingAndRemoteBranches() {
+    void testVippsMobilePayOsgiCheckoutAccessRoutingAndRemoteBranches() throws Exception {
         int port = mockServer.getAddress().getPort();
         String baseUrl = "http://127.0.0.1:" + port;
         AtomicBoolean returnInitialCharge = new AtomicBoolean(true);
@@ -538,97 +579,100 @@ class FinanceServiceTest {
         assertEquals("fb", VippsMobilePayOsgiPlugin.extractJsonField(Pattern.compile("\"k\":\"([^\"]+)\""), "{}", "fb"));
 
         vippsPlugin.setSingleMerchantSerialNumber("554433");
-        ResponseEntity<Map<String, Object>> singleMsnCfg = financeController.getVippsConfig(clientAAuth);
-        assertEquals("73N37", singleMsnCfg.getBody().get("merchantName"));
-        assertEquals("46688244", singleMsnCfg.getBody().get("merchantCvr"));
-        assertEquals("554433", singleMsnCfg.getBody().get("clinicVippsMsn"));
+        ResponseEntity<VippsConfigDto> singleMsnCfg = financeController.getVippsConfig(clientAAuth);
+        assertEquals("73N37", singleMsnCfg.getBody().merchantName());
+        assertEquals("46688244", singleMsnCfg.getBody().merchantCvr());
+        assertEquals("554433", singleMsnCfg.getBody().clinicVippsMsn());
         vippsPlugin.setSingleMerchantSerialNumber(null);
 
         // 1. Public config endpoint (with default MSN tiers restored)
-        ResponseEntity<Map<String, Object>> cfgResp = financeController.getVippsConfig(clientAAuth);
+        ResponseEntity<VippsConfigDto> cfgResp = financeController.getVippsConfig(clientAAuth);
         assertEquals(HttpStatus.OK, cfgResp.getStatusCode());
-        assertEquals("com.platform.killbill.vipps-mobilepay-plugin", cfgResp.getBody().get("bundleSymbolicName"));
+        assertEquals("com.platform.killbill.vipps-mobilepay-plugin", cfgResp.getBody().bundleSymbolicName());
 
         // 2. Client A purchases THERAPIST_ACCESS (4 DKK) via MOBILEPAY (returns initialCharge + vippsConfirmationUrl)
-        Map<String, Object> therapistCheckout = new LinkedHashMap<>();
-        therapistCheckout.put("productType", "THERAPIST_ACCESS");
-        therapistCheckout.put("paymentMethod", "MOBILEPAY");
-        therapistCheckout.put("phoneNumber", "+4520123456");
-        ResponseEntity<Map<String, Object>> tResp = financeController.vippsCheckout(therapistCheckout, clientAAuth);
+        VippsCheckoutRequestDto therapistCheckout = new VippsCheckoutRequestDto(
+                null, "THERAPIST_ACCESS", null, null, "MOBILEPAY", null, null, "+4520123456", null, null, null
+        );
+        ResponseEntity<VippsCheckoutReceiptDto> tResp = financeController.vippsCheckout(therapistCheckout, clientAAuth);
         assertEquals(HttpStatus.CREATED, tResp.getStatusCode());
-        assertEquals("DK8130000012345678", tResp.getBody().get("payoutIban"));
-        assertEquals("700101", tResp.getBody().get("vippsMsn"));
-        assertEquals("THERAPIST", tResp.getBody().get("grantedRole"));
-        assertEquals("https://landing.vipps.no/agr-1", tResp.getBody().get("redirectUrl"));
+        assertEquals("DK8130000012345678", tResp.getBody().payoutIban());
+        assertEquals("700101", tResp.getBody().vippsMsn());
+        assertEquals("THERAPIST", tResp.getBody().grantedRole());
+        assertEquals("https://landing.vipps.no/agr-1", tResp.getBody().redirectUrl());
         assertTrue(vippsPlugin.hasPlatformAccess(clientA));
         assertEquals(HttpStatus.OK, financeController.getGeneralLedgerSummary(clientAAuth).getStatusCode());
 
-        String therapistAgreementId = (String) tResp.getBody().get("agreementId");
-        ResponseEntity<Map<String, Object>> chargedResp = financeController.chargeVippsAgreement(therapistAgreementId, clientAAuth);
+        String therapistAgreementId = tResp.getBody().agreementId();
+        ResponseEntity<VippsAgreementItemDto> chargedResp = financeController.chargeVippsAgreement(therapistAgreementId, clientAAuth);
         assertEquals(HttpStatus.OK, chargedResp.getStatusCode());
-        assertEquals(2, chargedResp.getBody().get("chargeCount"));
+        assertEquals(2, chargedResp.getBody().chargeCount());
 
         // 3. Purchase MANAGEMENT_ACCESS (5 DKK, hits fallback /charges when initialChargeId absent),
         //    SUBSCRIPTION (omitted amount -> 3.00 DKK), CLIP_CARD (3.00 DKK CARD), SESSION_INVOICE (omitted amount -> 2.00 DKK WALLET)
-        ResponseEntity<Map<String, Object>> mgmtResp = financeController.vippsCheckout(
-                Map.of(
-                        "clientUuid", therapistUuid.toString(),
-                        "productType", "MANAGEMENT_ACCESS",
-                        "paymentMethod", "CREDIT_CARD",
-                        "cardToken", "tok_card_mgmt_4242",
-                        "cardLast4", "4242"
+        ResponseEntity<VippsCheckoutReceiptDto> mgmtResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        therapistUuid.toString(), "MANAGEMENT_ACCESS", null, null, "CREDIT_CARD",
+                        null, null, null, "tok_card_mgmt_4242", "4242", null
                 ),
                 therapistAuth
         );
-        assertEquals("DK9230000087654321", mgmtResp.getBody().get("payoutIban"));
-        assertEquals("700202", mgmtResp.getBody().get("vippsMsn"));
-        assertEquals("ADMIN", mgmtResp.getBody().get("grantedRole"));
+        assertEquals("DK9230000087654321", mgmtResp.getBody().payoutIban());
+        assertEquals("700202", mgmtResp.getBody().vippsMsn());
+        assertEquals("ADMIN", mgmtResp.getBody().grantedRole());
 
-        ResponseEntity<Map<String, Object>> subResp = financeController.vippsCheckout(
-                Map.of(
-                        "productType", "SUBSCRIPTION",
-                        "paymentMethod", "MOBILEPAY",
-                        "phoneNumber", "40112233"
+        ResponseEntity<VippsCheckoutReceiptDto> subResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        null, "SUBSCRIPTION", null, null, "MOBILEPAY", null, null, "40112233", null, null, null
                 ),
                 clientBAuth
         );
         assertEquals(HttpStatus.CREATED, subResp.getStatusCode());
-        assertEquals(FinanceFeature.PRICE_SUBSCRIPTION_DKK, subResp.getBody().get("amountDkk"));
-        String subAgreementId = (String) subResp.getBody().get("agreementId");
+        assertEquals(FinanceFeature.PRICE_SUBSCRIPTION_DKK, subResp.getBody().amountDkk());
+        String subAgreementId = subResp.getBody().agreementId();
 
-        ResponseEntity<Map<String, Object>> clipResp = financeController.vippsCheckout(
-                Map.of(
-                        "clientUuid", clientB.toString(),
-                        "productType", "CLIP_CARD",
-                        "amount", "3.00",
-                        "clips", 5,
-                        "paymentMethod", "CREDIT_CARD",
-                        "cardToken", "tok_card_clip_1234",
-                        "cardLast4", "1234",
-                        "cardBrand", "Mastercard"
+        ResponseEntity<VippsCheckoutReceiptDto> clipResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        clientB.toString(), "CLIP_CARD", new BigDecimal("3.00"), null, "CREDIT_CARD",
+                        null, 5, null, "tok_card_clip_1234", "1234", "Mastercard"
                 ),
                 clientBAuth
         );
         assertEquals(HttpStatus.CREATED, clipResp.getStatusCode());
 
-        ResponseEntity<Map<String, Object>> sessionResp = financeController.vippsCheckout(
-                Map.of(
-                        "clientUuid", clientB.toString(),
-                        "productType", "SESSION_INVOICE",
-                        "paymentMethod", "MOBILEPAY",
-                        "phoneNumber", "30405060"
+        ResponseEntity<VippsCheckoutReceiptDto> clipDefaultResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        clientB.toString(), "CLIP_CARD", new BigDecimal("3.00"), null, "CREDIT_CARD",
+                        null, null, null, "tok_card_clip_1234", "1234", "Mastercard"
+                ),
+                clientBAuth
+        );
+        assertEquals(HttpStatus.CREATED, clipDefaultResp.getStatusCode());
+        assertNotNull(ReflectionTestUtils.invokeMethod(FinanceService.class, "toVippsAgreementItemDto", Map.of()));
+
+        ResponseEntity<VippsCheckoutReceiptDto> sessionResp = financeController.vippsCheckout(
+                new VippsCheckoutRequestDto(
+                        clientB.toString(), "SESSION_INVOICE", null, null, "MOBILEPAY",
+                        null, null, "30405060", null, null, null
                 ),
                 clientBAuth
         );
         assertEquals(HttpStatus.CREATED, sessionResp.getStatusCode());
-        assertEquals(FinanceFeature.PRICE_SINGLE_SESSION_DKK, sessionResp.getBody().get("amountDkk"));
-        assertEquals("https://landing.vipps.no/epay-1", sessionResp.getBody().get("redirectUrl"));
+        assertEquals(FinanceFeature.PRICE_SINGLE_SESSION_DKK, sessionResp.getBody().amountDkk());
+        assertEquals("https://landing.vipps.no/epay-1", sessionResp.getBody().redirectUrl());
 
         // Cancel one subscription agreement (exercises both matching & non-matching subscription loop branches)
-        ResponseEntity<Map<String, Object>> cancelResp = financeController.cancelVippsAgreement(therapistAgreementId, clientAAuth);
-        assertEquals("STOPPED", cancelResp.getBody().get("status"));
-        ResponseEntity<Map<String, Object>> cancelSubResp = financeController.cancelVippsAgreement(subAgreementId, clientBAuth);
-        assertEquals("STOPPED", cancelSubResp.getBody().get("status"));
+        ResponseEntity<VippsAgreementItemDto> cancelResp = financeController.cancelVippsAgreement(therapistAgreementId, clientAAuth);
+        assertEquals("STOPPED", cancelResp.getBody().status());
+        ResponseEntity<VippsAgreementItemDto> cancelSubResp = financeController.cancelVippsAgreement(subAgreementId, clientBAuth);
+        assertEquals("STOPPED", cancelSubResp.getBody().status());
+
+        // Exercise Jackson serialization on Vipps DTOs to cover every record accessor
+        ObjectMapper mapper = new ObjectMapper();
+        assertTrue(mapper.writeValueAsString(cfgResp.getBody()).contains("THERAPIST_ACCESS"));
+        assertTrue(mapper.writeValueAsString(tResp.getBody()).contains("THERAPIST"));
+        assertTrue(mapper.writeValueAsString(clipResp.getBody()).contains("prepaidSavings"));
+        assertTrue(mapper.writeValueAsString(cancelResp.getBody()).contains("STOPPED"));
 
         // Direct KillBillClient.cancelSubscription null/blank guards + multiple subs branch
         killBillClient.cancelSubscription(clientA, null, "tester");

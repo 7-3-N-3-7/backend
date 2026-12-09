@@ -1,6 +1,7 @@
 package com.platform.features.journal;
 
 import com.platform.config.PlatformCacheService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.core.BaseDomainCore.BaseRepository;
 import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.ErrorCode;
@@ -136,8 +137,8 @@ public final class JournalFeature {
 
     public record JournalEntryDto(
             UUID id,
-            String title,
-            String content,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String title,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String content,
             Integer moodRating,
             Boolean sharedWithTherapists,
             List<UUID> sharedTherapistUuids,
@@ -220,6 +221,48 @@ public final class JournalFeature {
             );
         }
     }
+
+    public record JournalSharingUpdateRequestDto(
+            Boolean sharedWithTherapists,
+            List<String> sharedTherapistUuids,
+            String gitBranch
+    ) {}
+
+    public record CreateTherapistNoteRequestDto(
+            String clientUuid,
+            String therapistNote,
+            String content,
+            String therapistName,
+            String organisationName,
+            String appointmentId
+    ) {}
+
+    public record ClientJournalBundleDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<JournalEntryDto> entries,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) List<TherapistClinicalNoteDto> clinicalNotes,
+            List<String> allowedBranches,
+            List<String> customRestrictions,
+            Map<String, List<String>> branchRestrictions,
+            Boolean historyFilterActive,
+            String historyStartDate,
+            String historyEndDate
+    ) {}
+
+    public record GitCommitDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String commitHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String fullHash,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String branch,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String message,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String author,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String timestamp,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String snapshot
+    ) {}
+
+    public record TimelineEntryDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String content
+    ) {}
 
     // =========================================================================
     // 2. JPA / MONGO ENTITIES (Implements Identifiable)
@@ -939,32 +982,29 @@ public final class JournalFeature {
         }
 
         @Transactional
-        public JournalEntry updateJournalEntrySharing(UUID entryId, Map<String, Object> payload) {
+        public JournalEntry updateJournalEntrySharing(UUID entryId, JournalSharingUpdateRequestDto payload) {
             JournalEntry entry = journalEntryRepository.findById(entryId)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Journal entry not found"));
 
-            if (payload.containsKey("sharedWithTherapists") && payload.get("sharedWithTherapists") != null) {
-                entry.setSharedWithTherapists(Boolean.parseBoolean(String.valueOf(payload.get("sharedWithTherapists"))));
-            }
-            if (payload.containsKey("sharedTherapistUuids")) {
-                Object rawList = payload.get("sharedTherapistUuids");
-                if (rawList instanceof List<?> list) {
+            if (payload != null) {
+                if (payload.sharedWithTherapists() != null) {
+                    entry.setSharedWithTherapists(payload.sharedWithTherapists());
+                }
+                if (payload.sharedTherapistUuids() != null) {
                     List<UUID> parsed = new ArrayList<>();
-                    for (Object item : list) {
-                        if (item != null && !String.valueOf(item).isBlank()) {
+                    for (String item : payload.sharedTherapistUuids()) {
+                        if (item != null && !item.isBlank()) {
                             try {
-                                parsed.add(UUID.fromString(String.valueOf(item).trim()));
+                                parsed.add(UUID.fromString(item.trim()));
                             } catch (IllegalArgumentException ignored) {
                             }
                         }
                     }
                     entry.setSharedTherapistUuids(parsed);
-                } else {
-                    entry.setSharedTherapistUuids(List.of());
                 }
-            }
-            if (payload.containsKey("gitBranch") && payload.get("gitBranch") != null) {
-                entry.setGitBranch(String.valueOf(payload.get("gitBranch")));
+                if (payload.gitBranch() != null) {
+                    entry.setGitBranch(payload.gitBranch());
+                }
             }
 
             JournalEntry saved = journalEntryRepository.save(entry);
@@ -975,7 +1015,7 @@ public final class JournalFeature {
         }
 
         @Transactional
-        public TherapistClinicalNote createTherapistNote(Map<String, Object> payload, Authentication authentication) {
+        public TherapistClinicalNote createTherapistNote(CreateTherapistNoteRequestDto payload, Authentication authentication) {
             if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
                 throw ErrorCode.UNAUTHORIZED.toException("Unauthorized");
             }
@@ -985,14 +1025,16 @@ public final class JournalFeature {
                     "Access Denied: Required role ROLE_THERAPIST"
             );
 
-            String clientUuidStr = Objects.toString(payload.get("clientUuid"), "");
-            String noteText = Objects.toString(payload.getOrDefault("therapistNote", payload.get("content")), "");
-            String therapistName = Objects.toString(payload.get("therapistName"), "Clinical Therapist");
-            String organisationName = Objects.toString(payload.get("organisationName"), "Associated Clinic");
+            String clientUuidStr = payload != null && payload.clientUuid() != null ? payload.clientUuid() : "";
+            String rawNote = payload == null ? null : (payload.therapistNote() != null ? payload.therapistNote() : payload.content());
+            String noteText = rawNote != null ? rawNote : "";
+            String therapistName = payload != null && payload.therapistName() != null ? payload.therapistName() : "Clinical Therapist";
+            String organisationName = payload != null && payload.organisationName() != null ? payload.organisationName() : "Associated Clinic";
             UUID appointmentId = null;
-            if (payload.get("appointmentId") != null && !String.valueOf(payload.get("appointmentId")).isBlank()) {
+            String rawAppointmentId = payload != null ? payload.appointmentId() : null;
+            if (rawAppointmentId != null && !rawAppointmentId.isBlank()) {
                 try {
-                    appointmentId = UUID.fromString(String.valueOf(payload.get("appointmentId")).trim());
+                    appointmentId = UUID.fromString(rawAppointmentId.trim());
                 } catch (IllegalArgumentException ignored) {
                 }
             }
@@ -1040,7 +1082,7 @@ public final class JournalFeature {
             return null;
         }
 
-        public Map<String, Object> getClientJournalBundle(UUID clientUuid, UUID therapistUuid, Authentication auth) {
+        public ClientJournalBundleDto getClientJournalBundle(UUID clientUuid, UUID therapistUuid, Authentication auth) {
             boolean isTherapist = hasTherapistRole(auth) || therapistUuid != null;
             UUID callerUuid = Optional.ofNullable(therapistUuid).or(() -> findCallerUuid(auth)).orElse(null);
 
@@ -1055,10 +1097,16 @@ public final class JournalFeature {
                             .filter(ClientTherapistHandshake::isCurrentlyValid);
 
                     if (hsOpt.isEmpty()) {
-                        return Map.of(
-                                "clientUuid", clientUuid,
-                                "entries", List.of(),
-                                "clinicalNotes", List.of()
+                        return new ClientJournalBundleDto(
+                                clientUuid,
+                                List.of(),
+                                List.of(),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null
                         );
                     }
 
@@ -1119,24 +1167,26 @@ public final class JournalFeature {
                     ? clinicalNoteRepository.findByClientUuidOrderByCreatedAtDesc(clientUuid)
                     : List.of();
 
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("clientUuid", clientUuid);
-            result.put("entries", entries);
-            result.put("clinicalNotes", clinicalNotes);
-            if (activeHandshake != null) {
-                result.put("allowedBranches", activeHandshake.getAllowedBranchesList());
-                result.put("customRestrictions", activeHandshake.getCustomRestrictionsList());
-                result.put("branchRestrictions", activeHandshake.getBranchRestrictionsMap());
-            }
-            if (historyStartDate != null || historyEndDate != null) {
-                result.put("historyFilterActive", true);
-                result.put("historyStartDate", historyStartDate != null ? historyStartDate.toString() : null);
-                result.put("historyEndDate", historyEndDate != null ? historyEndDate.toString() : null);
-            }
-            return result;
+            List<JournalEntryDto> entryDtos = entries.stream().map(this::toDto).toList();
+            List<TherapistClinicalNoteDto> noteDtos = clinicalNotes.stream()
+                    .map(TherapistClinicalNoteDto::fromEntity)
+                    .toList();
+
+            boolean hasHistoryFilter = historyStartDate != null || historyEndDate != null;
+            return new ClientJournalBundleDto(
+                    clientUuid,
+                    entryDtos,
+                    noteDtos,
+                    activeHandshake != null ? activeHandshake.getAllowedBranchesList() : null,
+                    activeHandshake != null ? activeHandshake.getCustomRestrictionsList() : null,
+                    activeHandshake != null ? activeHandshake.getBranchRestrictionsMap() : null,
+                    hasHistoryFilter ? Boolean.TRUE : null,
+                    historyStartDate != null ? historyStartDate.toString() : null,
+                    historyEndDate != null ? historyEndDate.toString() : null
+            );
         }
 
-        public List<Map<String, String>> getJournalCommitHistory(UUID clientUuid, UUID therapistUuid, Authentication auth) {
+        public List<GitCommitDto> getJournalCommitHistory(UUID clientUuid, UUID therapistUuid, Authentication auth) {
             boolean isTherapist = hasTherapistRole(auth) || therapistUuid != null;
             UUID callerUuid = Optional.ofNullable(therapistUuid).or(() -> findCallerUuid(auth)).orElse(null);
 
@@ -1169,14 +1219,24 @@ public final class JournalFeature {
                     historyEndDate,
                     callerUuid != null ? callerUuid.toString() : null,
                     allowedBranches
-            );
+            ).stream()
+                    .map(c -> new GitCommitDto(
+                            c.get("commitHash"),
+                            c.get("fullHash"),
+                            c.get("branch"),
+                            c.get("message"),
+                            c.get("author"),
+                            c.get("timestamp"),
+                            c.get("snapshot")
+                    ))
+                    .toList();
         }
 
-        public List<Map<String, String>> getClientTimeline(UUID clientUuid, Authentication auth) {
+        public List<TimelineEntryDto> getClientTimeline(UUID clientUuid, Authentication auth) {
             boolean isTherapist = hasTherapistRole(auth);
             String rawMarkdown = journalGitService.readJournalEntry(clientUuid.toString());
             String content = getJournalContent(rawMarkdown, isTherapist);
-            return List.of(Map.of("id", clientUuid.toString(), "content", content));
+            return List.of(new TimelineEntryDto(clientUuid.toString(), content));
         }
 
         public boolean hasTherapistRole(Authentication auth) {
@@ -1255,30 +1315,33 @@ public final class JournalFeature {
             return ResponseEntity.ok(journalService.toDto(saved));
         }
 
-        public ResponseEntity<JournalEntry> createJournalEntry(JournalEntryDto dto, Authentication authentication) {
-            return ResponseEntity.ok(journalService.createJournalEntry(dto, authentication));
+        public ResponseEntity<JournalEntryDto> createJournalEntry(JournalEntryDto dto, Authentication authentication) {
+            return ResponseEntity.ok(journalService.toDto(journalService.createJournalEntry(dto, authentication)));
         }
 
         @PatchMapping("/{entryId}/sharing")
-        public ResponseEntity<JournalEntry> updateJournalEntrySharing(
+        public ResponseEntity<JournalEntryDto> updateJournalEntrySharing(
                 @PathVariable UUID entryId,
-                @RequestBody Map<String, Object> payload,
+                @RequestBody JournalSharingUpdateRequestDto payload,
                 Authentication authentication
         ) {
-            return ResponseEntity.ok(journalService.updateJournalEntrySharing(entryId, payload));
+            return ResponseEntity.ok(journalService.toDto(journalService.updateJournalEntrySharing(entryId, payload)));
         }
 
         @PostMapping("/therapist-notes")
-        public ResponseEntity<?> createTherapistNote(@RequestBody Map<String, Object> payload, Authentication authentication) {
+        public ResponseEntity<TherapistClinicalNoteDto> createTherapistNote(
+                @RequestBody CreateTherapistNoteRequestDto payload,
+                Authentication authentication
+        ) {
             TherapistClinicalNote savedNote = journalService.createTherapistNote(payload, authentication);
             if (savedNote != null) {
-                return ResponseEntity.ok(savedNote);
+                return ResponseEntity.ok(TherapistClinicalNoteDto.fromEntity(savedNote));
             }
             return ResponseEntity.ok().build();
         }
 
         @GetMapping("/client/{clientUuid}")
-        public ResponseEntity<Map<String, Object>> getClientJournalBundle(
+        public ResponseEntity<ClientJournalBundleDto> getClientJournalBundle(
                 @PathVariable UUID clientUuid,
                 @RequestParam(required = false) UUID therapistUuid,
                 Authentication auth
@@ -1287,7 +1350,7 @@ public final class JournalFeature {
         }
 
         @GetMapping("/history/{clientUuid}")
-        public ResponseEntity<List<Map<String, String>>> getJournalCommitHistory(
+        public ResponseEntity<List<GitCommitDto>> getJournalCommitHistory(
                 @PathVariable UUID clientUuid,
                 @RequestParam(required = false) UUID therapistUuid,
                 Authentication auth
@@ -1295,16 +1358,16 @@ public final class JournalFeature {
             return ResponseEntity.ok(journalService.getJournalCommitHistory(clientUuid, therapistUuid, auth));
         }
 
-        public ResponseEntity<Map<String, Object>> getClientJournalBundle(UUID clientUuid, Authentication auth) {
+        public ResponseEntity<ClientJournalBundleDto> getClientJournalBundle(UUID clientUuid, Authentication auth) {
             return getClientJournalBundle(clientUuid, null, auth);
         }
 
-        public ResponseEntity<List<Map<String, String>>> getJournalCommitHistory(UUID clientUuid, Authentication auth) {
+        public ResponseEntity<List<GitCommitDto>> getJournalCommitHistory(UUID clientUuid, Authentication auth) {
             return getJournalCommitHistory(clientUuid, null, auth);
         }
 
         @GetMapping("/timeline/{clientUuid}")
-        public ResponseEntity<List<Map<String, String>>> getClientTimeline(
+        public ResponseEntity<List<TimelineEntryDto>> getClientTimeline(
                 @PathVariable UUID clientUuid,
                 Authentication auth
         ) {

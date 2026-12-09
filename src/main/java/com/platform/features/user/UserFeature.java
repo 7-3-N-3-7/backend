@@ -1,6 +1,7 @@
 package com.platform.features.user;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.core.BaseDomainCore.BaseRepository;
 import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.ErrorCode;
@@ -39,7 +40,7 @@ import java.util.UUID;
  * ============================================================================
  * @Spejler: frontend/src/features/user/UserFeature.tsx
  *
- * FORMÅL (Til Censor, Vejleder & Nykommende Udviklere):
+ * FORMÅL:
  * Samler alle lag for brugerstyring, JWT-profiludtræk og sundhedstjek i én
  * selvbærende fil efter 5-trins Vertical Slice-strukturen:
  *
@@ -77,9 +78,11 @@ public final class UserFeature {
      */
     public record UserDto(
             UUID id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
             @NotBlank(message = "Username is required") String username,
             @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
             @NotBlank(message = "Password is required") String password,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"CLIENT", "THERAPIST", "ADMIN"})
             @NotBlank(message = "Role is required")
             @Pattern(regexp = ALLOWED_USER_ROLES_REGEX, message = "invalid role") String role
     ) implements HasId {
@@ -97,6 +100,23 @@ public final class UserFeature {
         public String getPassword() { return password; }
         public String getRole() { return role; }
     }
+
+    public record UserProfileDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String userUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String email,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String name,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"CLIENT", "THERAPIST", "ADMIN", "PROVIDER", "MANAGEMENT"})
+            String primaryRole
+    ) {}
+
+    public record HealthStatusDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String status,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String service
+    ) {}
+
+    public record SecureDataDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String data
+    ) {}
 
     // =========================================================================
     // 2. JPA / MONGO ENTITIES (Implements Identifiable)
@@ -250,26 +270,22 @@ public final class UserFeature {
     static class ProfileController {
 
         @GetMapping("/profile")
-        public ResponseEntity<Map<String, String>> getUserProfile(Authentication authentication) {
+        public ResponseEntity<UserProfileDto> getUserProfile(Authentication authentication) {
             // Trin 1: Verificer at kaldet indeholder et gyldigt Keycloak [Class: Jwt] principal
             if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
                 throw ErrorCode.UNAUTHORIZED.toException("Unauthorized");
             }
 
             // Trin 2: Udtræk bruger-identitet og claims med sikre defaults til udviklingsmiljøet
-            Map<String, String> profile = new LinkedHashMap<>();
-            profile.put("userUuid", jwt.getSubject());
-
             String email = jwt.getClaimAsString("email");
-            profile.put("email", (email != null && !email.isBlank()) ? email : "jesper@example.com");
+            String resolvedEmail = (email != null && !email.isBlank()) ? email : "jesper@example.com";
 
             String name = jwt.getClaimAsString("name");
-            profile.put("name", (name != null && !name.isBlank()) ? name : "Jesper Kock");
+            String resolvedName = (name != null && !name.isBlank()) ? name : "Jesper Kock";
 
             // Trin 3: Normaliser brugerens primære RBAC-rolle fra `realm_access.roles`
             String primaryRole = extractPrimaryRole(jwt);
-            profile.put("primaryRole", primaryRole);
-            return ResponseEntity.ok(profile);
+            return ResponseEntity.ok(new UserProfileDto(jwt.getSubject(), resolvedEmail, resolvedName, primaryRole));
         }
 
         private String extractPrimaryRole(Jwt jwt) {
@@ -295,8 +311,8 @@ public final class UserFeature {
     static class PublicHealthController {
 
         @GetMapping("/health")
-        public ResponseEntity<Map<String, String>> healthCheck() {
-            return ResponseEntity.ok(Map.of("status", "UP", "service", "integrate-backend"));
+        public ResponseEntity<HealthStatusDto> healthCheck() {
+            return ResponseEntity.ok(new HealthStatusDto("UP", "integrate-backend"));
         }
     }
 
@@ -309,8 +325,8 @@ public final class UserFeature {
     static class SecureDataController {
 
         @GetMapping
-        public ResponseEntity<Map<String, String>> getSecureData() {
-            return ResponseEntity.ok(Map.of("data", "This is highly sensitive enterprise data!"));
+        public ResponseEntity<SecureDataDto> getSecureData() {
+            return ResponseEntity.ok(new SecureDataDto("This is highly sensitive enterprise data!"));
         }
     }
 }

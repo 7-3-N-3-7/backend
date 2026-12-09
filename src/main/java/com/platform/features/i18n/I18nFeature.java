@@ -3,6 +3,7 @@ package com.platform.features.i18n;
 import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -85,12 +86,12 @@ public final class I18nFeature {
      */
     public record I18nDictionaryDto(
             UUID id,
-            String locale,
-            String displayName,
-            String flag,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String locale,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String flag,
             Boolean published,
             Instant updatedAt,
-            Map<String, Object> translations
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Map<String, Object> translations
     ) implements HasId {
         public static I18nDictionaryDto fromEntity(I18nDictionary dictionaryEntity) {
             return new I18nDictionaryDto(
@@ -111,7 +112,7 @@ public final class I18nFeature {
      */
     public record TranslationUpdateRequest(
             UUID id,
-            String value
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String value
     ) implements HasId {
 
         public TranslationUpdateRequest(String value) {
@@ -120,6 +121,58 @@ public final class I18nFeature {
 
         public String getValue() { return value; }
     }
+
+    public record TranslationEntryDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String locale,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String namespace,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String translationKey,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String translationValue,
+            String updatedAt
+    ) {}
+
+    public record CreateTranslationEntryRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String locale,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String translationKey,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String translationValue
+    ) {}
+
+    public record LocaleSummaryDto(
+            UUID id,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String locale,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String displayName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String flag,
+            Boolean published,
+            String updatedAt,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int translatedCount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int totalReferenceKeys,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int totalKeysInDoc,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int missingCount,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) int completionPct
+    ) {}
+
+    public record UpsertLocaleRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String locale,
+            String displayName,
+            String flag,
+            Boolean published,
+            String cloneFromLocale,
+            Boolean copyValues
+    ) {}
+
+    public record UpdateLocaleStatusRequestDto(
+            Boolean published,
+            String displayName,
+            String flag
+    ) {}
+
+    public record DeleteLocaleResponseDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String deletedLocale
+    ) {}
+
+    public record ReplaceTranslationsRequestDto(
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Map<String, Object> translations
+    ) {}
 
     // =========================================================================
     // 2. JPA / MONGO ENTITIES (Implements Identifiable)
@@ -375,31 +428,31 @@ public final class I18nFeature {
             repository.findByLocale(locale.trim().toLowerCase()).ifPresent(repository::delete);
         }
 
-        public List<Map<String, Object>> getAllTranslationEntries() {
+        public List<TranslationEntryDto> getAllTranslationEntries() {
             List<I18nDictionary> dicts = repository.findAll();
             dicts.sort(Comparator.comparing(d -> Objects.requireNonNullElse(d.getLocale(), "")));
-            List<Map<String, Object>> entries = new ArrayList<>();
+            List<TranslationEntryDto> entries = new ArrayList<>();
             for (I18nDictionary dict : dicts) {
                 String locale = dict.getLocale();
                 if (locale == null) continue;
                 Map<String, String> flat = flattenMap(dict.getTranslations(), "");
                 for (Map.Entry<String, String> e : flat.entrySet()) {
-                    entries.add(toEntryMap(locale, e.getKey(), e.getValue(), dict.getUpdatedAt()));
+                    entries.add(toEntryDto(locale, e.getKey(), e.getValue(), dict.getUpdatedAt()));
                 }
             }
             return entries;
         }
 
-        public Map<String, Object> createTranslationEntry(Map<String, Object> payload) {
-            String locale = Objects.toString(payload.get("locale"), "").trim().toLowerCase();
-            String key = Objects.toString(payload.get("translationKey"), "").trim();
-            String value = Objects.toString(payload.get("translationValue"), "").trim();
+        public TranslationEntryDto createTranslationEntry(CreateTranslationEntryRequestDto payload) {
+            String locale = payload != null && payload.locale() != null ? payload.locale().trim().toLowerCase() : "";
+            String key = payload != null && payload.translationKey() != null ? payload.translationKey().trim() : "";
+            String value = payload != null && payload.translationValue() != null ? payload.translationValue().trim() : "";
             ErrorCode.BAD_REQUEST.require(
                     !locale.isEmpty() && !key.isEmpty() && !value.isEmpty(),
                     "locale, translationKey and translationValue are required"
             );
             I18nDictionary saved = updateTranslation(locale, key, value);
-            return toEntryMap(locale, key, value, saved.getUpdatedAt());
+            return toEntryDto(locale, key, value, saved.getUpdatedAt());
         }
 
         public void deleteTranslationEntryById(String entryId) {
@@ -408,24 +461,24 @@ public final class I18nFeature {
             deleteTranslationKey(entryId.substring(0, sep), entryId.substring(sep + 2));
         }
 
-        private Map<String, Object> toEntryMap(String locale, String key, String value, Instant updatedAt) {
+        private TranslationEntryDto toEntryDto(String locale, String key, String value, Instant updatedAt) {
             int dot = key.indexOf('.');
             String namespace = dot > 0 ? key.substring(0, dot) : "Common";
-            Map<String, Object> entry = new LinkedHashMap<>();
-            entry.put("id", locale + "::" + key);
-            entry.put("locale", locale);
-            entry.put("namespace", namespace);
-            entry.put("translationKey", key);
-            entry.put("translationValue", value);
-            entry.put("updatedAt", updatedAt != null ? updatedAt.toString() : null);
-            return entry;
+            return new TranslationEntryDto(
+                    locale + "::" + key,
+                    locale,
+                    namespace,
+                    key,
+                    value,
+                    updatedAt != null ? updatedAt.toString() : null
+            );
         }
 
         /**
          * #getLocaleSummaries(referenceLocale) — Beregner oversættelsesdækning (`completionPct`)
          * for samtlige sprog målt mod referencesproget (`da` eller fallback `en`).
          */
-        public List<Map<String, Object>> getLocaleSummaries(String referenceLocale) {
+        public List<LocaleSummaryDto> getLocaleSummaries(String referenceLocale) {
             String referenceCode = (referenceLocale != null && !referenceLocale.isBlank())
                     ? referenceLocale.trim().toLowerCase()
                     : DEFAULT_REFERENCE_LOCALE;
@@ -441,7 +494,7 @@ public final class I18nFeature {
             List<I18nDictionary> allDictionaries = repository.findAll();
             allDictionaries.sort(Comparator.comparing(dict -> dict.getLocale() != null ? dict.getLocale() : ""));
 
-            List<Map<String, Object>> summaries = new ArrayList<>();
+            List<LocaleSummaryDto> summaries = new ArrayList<>();
             for (I18nDictionary dictionaryEntity : allDictionaries) {
                 String localeCode = dictionaryEntity.getLocale();
                 if (localeCode == null) continue;
@@ -463,12 +516,17 @@ public final class I18nFeature {
                         ? Math.min(100, (int) Math.round((translatedRefCount * 100.0) / totalReferenceKeys))
                         : (targetFlatMap.isEmpty() ? 0 : 100);
 
+<<<<<<< HEAD
                 Map<String, Object> summary = new LinkedHashMap<>();
                 summary.put("id", dictionaryEntity.getId());
                 summary.put("locale", localeCode);
                 summary.put("displayName", (dictionaryEntity.getDisplayName() != null && !dictionaryEntity.getDisplayName().isBlank()) ? dictionaryEntity.getDisplayName() : defaultMeta[0]);
                 summary.put("flag", (dictionaryEntity.getFlag() != null && !dictionaryEntity.getFlag().isBlank()) ? dictionaryEntity.getFlag() : defaultMeta[1]);
+<<<<<<< HEAD
+                summary.put("published", dictionaryEntity.getPublished() != null ? dictionaryEntity.getPublished() : true);
+=======
                 summary.put("published", dictionaryEntity.getPublished());
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
                 summary.put("updatedAt", dictionaryEntity.getUpdatedAt() != null ? dictionaryEntity.getUpdatedAt().toString() : null);
                 summary.put("translatedCount", translatedRefCount);
                 summary.put("totalReferenceKeys", totalReferenceKeys);
@@ -476,6 +534,21 @@ public final class I18nFeature {
                 summary.put("missingCount", missingKeys.size());
                 summary.put("completionPct", completionPct);
                 summaries.add(summary);
+=======
+                summaries.add(new LocaleSummaryDto(
+                        dictionaryEntity.getId(),
+                        localeCode,
+                        (dictionaryEntity.getDisplayName() != null && !dictionaryEntity.getDisplayName().isBlank()) ? dictionaryEntity.getDisplayName() : defaultMeta[0],
+                        (dictionaryEntity.getFlag() != null && !dictionaryEntity.getFlag().isBlank()) ? dictionaryEntity.getFlag() : defaultMeta[1],
+                        dictionaryEntity.getPublished(),
+                        dictionaryEntity.getUpdatedAt() != null ? dictionaryEntity.getUpdatedAt().toString() : null,
+                        translatedRefCount,
+                        totalReferenceKeys,
+                        targetFlatMap.size(),
+                        missingKeys.size(),
+                        completionPct
+                ));
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
             }
             return summaries;
         }
@@ -545,12 +618,12 @@ public final class I18nFeature {
         }
 
         @GetMapping
-        public ResponseEntity<List<Map<String, Object>>> getAllEntries() {
+        public ResponseEntity<List<TranslationEntryDto>> getAllEntries() {
             return ResponseEntity.ok(i18nService.getAllTranslationEntries());
         }
 
         @PostMapping
-        public ResponseEntity<Map<String, Object>> createEntry(@RequestBody Map<String, Object> payload) {
+        public ResponseEntity<TranslationEntryDto> createEntry(@RequestBody CreateTranslationEntryRequestDto payload) {
             return ResponseEntity.status(HttpStatus.CREATED).body(i18nService.createTranslationEntry(payload));
         }
 
@@ -561,7 +634,7 @@ public final class I18nFeature {
         }
 
         @GetMapping("/locales")
-        public ResponseEntity<List<Map<String, Object>>> getLocales(
+        public ResponseEntity<List<LocaleSummaryDto>> getLocales(
                 @RequestParam(value = "ref", defaultValue = DEFAULT_REFERENCE_LOCALE) String ref
         ) {
             return ResponseEntity.ok()
@@ -570,41 +643,31 @@ public final class I18nFeature {
         }
 
         @PostMapping("/locales")
-        public ResponseEntity<I18nDictionary> createOrUpdateLocale(@RequestBody Map<String, Object> payload) {
-            String locale = String.valueOf(payload.getOrDefault("locale", "")).trim().toLowerCase();
+        public ResponseEntity<I18nDictionaryDto> createOrUpdateLocale(@RequestBody UpsertLocaleRequestDto payload) {
+            String locale = payload != null && payload.locale() != null ? payload.locale().trim().toLowerCase() : "";
             ErrorCode.BAD_REQUEST.require(!locale.isEmpty(), "Locale is required");
-            String displayName = payload.get("displayName") != null ? String.valueOf(payload.get("displayName")) : null;
-            String flag = payload.get("flag") != null ? String.valueOf(payload.get("flag")) : null;
-            Boolean published = payload.get("published") != null
-                    ? Boolean.parseBoolean(String.valueOf(payload.get("published")))
-                    : false;
-            String cloneFromLocale = payload.get("cloneFromLocale") != null
-                    ? String.valueOf(payload.get("cloneFromLocale"))
-                    : null;
-            boolean copyValues = payload.get("copyValues") != null
-                    && Boolean.parseBoolean(String.valueOf(payload.get("copyValues")));
+            Boolean published = payload.published() != null ? payload.published() : Boolean.FALSE;
+            boolean copyValues = Boolean.TRUE.equals(payload.copyValues());
 
             I18nDictionary saved = i18nService.createOrUpdateLocale(
                     locale,
-                    displayName,
-                    flag,
+                    payload.displayName(),
+                    payload.flag(),
                     published,
-                    cloneFromLocale,
+                    payload.cloneFromLocale(),
                     copyValues
             );
-            return ResponseEntity.ok(saved);
+            return ResponseEntity.ok(I18nDictionaryDto.fromEntity(saved));
         }
 
         @PatchMapping("/locales/{locale}/status")
-        public ResponseEntity<I18nDictionary> updateLocaleStatus(
+        public ResponseEntity<I18nDictionaryDto> updateLocaleStatus(
                 @PathVariable String locale,
-                @RequestBody Map<String, Object> payload
+                @RequestBody UpdateLocaleStatusRequestDto payload
         ) {
-            Boolean published = payload.get("published") != null
-                    ? Boolean.parseBoolean(String.valueOf(payload.get("published")))
-                    : true;
-            String displayName = payload.get("displayName") != null ? String.valueOf(payload.get("displayName")) : null;
-            String flag = payload.get("flag") != null ? String.valueOf(payload.get("flag")) : null;
+            Boolean published = payload != null && payload.published() != null ? payload.published() : Boolean.TRUE;
+            String displayName = payload != null ? payload.displayName() : null;
+            String flag = payload != null ? payload.flag() : null;
             I18nDictionary updated = i18nService.createOrUpdateLocale(
                     locale,
                     displayName,
@@ -613,34 +676,32 @@ public final class I18nFeature {
                     null,
                     false
             );
-            return ResponseEntity.ok(updated);
+            return ResponseEntity.ok(I18nDictionaryDto.fromEntity(updated));
         }
 
         @DeleteMapping("/locales/{locale}")
-        public ResponseEntity<Map<String, Object>> deleteLocale(@PathVariable String locale) {
+        public ResponseEntity<DeleteLocaleResponseDto> deleteLocale(@PathVariable String locale) {
             i18nService.deleteLocale(locale);
-            Map<String, Object> res = new LinkedHashMap<>();
-            res.put("deletedLocale", locale);
-            return ResponseEntity.ok(res);
+            return ResponseEntity.ok(new DeleteLocaleResponseDto(locale));
         }
 
         @GetMapping("/document/{locale}")
-        public ResponseEntity<I18nDictionary> getRawDocument(@PathVariable String locale) {
+        public ResponseEntity<I18nDictionaryDto> getRawDocument(@PathVariable String locale) {
             return i18nService.getDictionary(locale)
+                    .map(I18nDictionaryDto::fromEntity)
                     .map(ResponseEntity::ok)
                     .orElse(ResponseEntity.notFound().build());
         }
 
         @PutMapping("/document/{locale}")
-        @SuppressWarnings("unchecked")
-        public ResponseEntity<I18nDictionary> replaceRawTranslations(
+        public ResponseEntity<I18nDictionaryDto> replaceRawTranslations(
                 @PathVariable String locale,
-                @RequestBody Map<String, Object> payload
+                @RequestBody ReplaceTranslationsRequestDto payload
         ) {
-            Map<String, Object> translations = payload.containsKey("translations") && payload.get("translations") instanceof Map
-                    ? (Map<String, Object>) payload.get("translations")
-                    : payload;
-            return ResponseEntity.ok(i18nService.replaceDictionaryTranslations(locale, translations));
+            Map<String, Object> translations = payload != null ? payload.translations() : null;
+            return ResponseEntity.ok(I18nDictionaryDto.fromEntity(
+                    i18nService.replaceDictionaryTranslations(locale, translations)
+            ));
         }
 
         @GetMapping("/{locale}")
@@ -721,6 +782,15 @@ public final class I18nFeature {
                     if (dictionaryEntity.getFlag() == null || dictionaryEntity.getFlag().isBlank()) {
                         dictionaryEntity.setFlag(meta[1]);
                     }
+<<<<<<< HEAD
+<<<<<<< HEAD
+                    if (dictionaryEntity.getPublished() == null) {
+                        dictionaryEntity.setPublished(true);
+                    }
+=======
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
                     Map<String, Object> rootTranslations = dictionaryEntity.getTranslations();
                     if (rootTranslations == null) {
                         rootTranslations = new HashMap<>();

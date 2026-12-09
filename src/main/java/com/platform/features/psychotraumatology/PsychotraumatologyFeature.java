@@ -6,6 +6,7 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -40,7 +41,7 @@ import java.util.UUID;
  * ============================================================================
  * @Spejler: frontend/src/features/psychotraumatology/PsychotraumatologyFeature.tsx
  *
- * FORMÅL (Til Censor, Vejleder & Nykommende Udviklere):
+ * FORMÅL:
  * Implementerer kliniske spørgeskemaer og traumescreening (DSM-5 PCL-5 & ITQ)
  * som en isoleret vertikal slice:
  *
@@ -70,7 +71,8 @@ public final class PsychotraumatologyFeature {
     /** Klinisk cut-off score (>= 33 indikerer sandsynlig PTSD jf. DSM-5). */
     public static final int CLINICAL_PTSD_CUTOFF_SCORE = 33;
 
-    private static final UUID DEFAULT_FALLBACK_UUID =
+    /** Standardiseret fallback UUID for manglende klient- eller terapeutoplysninger. */
+    private static final UUID DEFAULT_FALLBACK_UUID = // Service 
             UUID.fromString("00000000-0000-0000-0000-000000000000");
 
     private PsychotraumatologyFeature() {}
@@ -85,12 +87,12 @@ public final class PsychotraumatologyFeature {
      */
     public record PsychotraumatologyTestDto(
             UUID id,
-            UUID clientUuid,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) UUID clientUuid,
             UUID therapistUuid,
-            String testType,
-            Integer score,
-            String severity,
-            String answersJson,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String testType,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Integer score,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String severity,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String answersJson,
             LocalDateTime timestamp
     ) implements HasId {
 

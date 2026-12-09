@@ -6,15 +6,22 @@ import com.platform.config.SecurityConfig;
 import com.platform.core.BaseDomainCore.DomainException;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
+import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewAppointmentDto;
+import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewDto;
+import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewHandshakeDto;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientProfile;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileDto;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileRepository;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshakeDto;
+import com.platform.features.clinic.ClinicPlatformFeature.ClinicDirectoryDto;
 import com.platform.features.clinic.ClinicPlatformFeature.ClinicPlatformController;
 import com.platform.features.clinic.ClinicPlatformFeature.ClinicPlatformService;
+import com.platform.features.clinic.ClinicPlatformFeature.DeleteServiceResponseDto;
 import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRepository;
 import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRequestDto;
+import com.platform.features.clinic.ClinicPlatformFeature.HandshakeStatusUpdateRequestDto;
+import com.platform.features.clinic.ClinicPlatformFeature.MeUserContextDto;
 import com.platform.features.clinic.ClinicPlatformFeature.OnboardingRequestDto;
 import com.platform.features.clinic.ClinicPlatformFeature.Organisation;
 import com.platform.features.clinic.ClinicPlatformFeature.OrganisationDto;
@@ -25,6 +32,11 @@ import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfileReposit
 import com.platform.features.clinic.ClinicPlatformFeature.Service;
 import com.platform.features.clinic.ClinicPlatformFeature.ServiceDto;
 import com.platform.features.clinic.ClinicPlatformFeature.ServiceRepository;
+import com.platform.features.clinic.ClinicPlatformFeature.ServiceUpsertRequestDto;
+import com.platform.features.clinic.ClinicPlatformFeature.TherapistOnboardingRequestDto;
+import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewAppointmentDto;
+import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewClientDto;
+import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewDto;
 import com.platform.features.journal.JournalFeature.JournalEntry;
 import com.platform.features.journal.JournalFeature.JournalPort;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
@@ -129,23 +141,22 @@ public class ClinicPlatformServiceTest {
         Assertions.assertNull(service.toEntity(null));
 
         Mockito.when(clientProfileRepository.findByUserId(userId)).thenReturn(Optional.empty());
-        ResponseEntity<ClientProfile> created = controller.savePublicClientProfile(profile);
+        ResponseEntity<ClientProfileDto> created = controller.savePublicClientProfile(dtoRecord);
         Assertions.assertEquals(HttpStatus.CREATED, created.getStatusCode());
-        Assertions.assertEquals("Anna Jensen", created.getBody().getFullName());
+        Assertions.assertEquals("Anna Jensen", created.getBody().fullName());
 
         // Update existing
         Mockito.when(clientProfileRepository.findByUserId(userId)).thenReturn(Optional.of(profile));
-        ClientProfile updatedReq = new ClientProfile(userId, "Anna K. Jensen", "1992-05-14", "Østerbrogade 20", "2100", "+4587654321", "anna2@example.com");
-        ResponseEntity<ClientProfile> updated = controller.savePublicClientProfile(updatedReq);
+        ClientProfileDto updatedReq = new ClientProfileDto(null, userId, "Anna K. Jensen", "1992-05-14", "Østerbrogade 20", "2100", "+4587654321", "anna2@example.com");
+        ResponseEntity<ClientProfileDto> updated = controller.savePublicClientProfile(updatedReq);
         Assertions.assertEquals(HttpStatus.OK, updated.getStatusCode());
-        Assertions.assertEquals("Anna K. Jensen", updated.getBody().getFullName());
-        Assertions.assertEquals("2100", updated.getBody().getPostalCode());
+        Assertions.assertEquals("Anna K. Jensen", updated.getBody().fullName());
+        Assertions.assertEquals("2100", updated.getBody().postalCode());
 
         // Null userId auto-generates
-        ClientProfile nullUserReq = new ClientProfile();
-        nullUserReq.setFullName("Auto User");
-        ResponseEntity<ClientProfile> autoCreated = controller.savePublicClientProfile(nullUserReq);
-        Assertions.assertNotNull(autoCreated.getBody().getUserId());
+        ClientProfileDto nullUserReq = new ClientProfileDto(null, null, "Auto User", null, null, null, null, null);
+        ResponseEntity<ClientProfileDto> autoCreated = controller.savePublicClientProfile(nullUserReq);
+        Assertions.assertNotNull(autoCreated.getBody().userId());
 
         // Get found & not found
         Assertions.assertEquals(HttpStatus.OK, controller.getClientProfile(userId).getStatusCode());
@@ -157,36 +168,49 @@ public class ClinicPlatformServiceTest {
         Mockito.when(organisationRepository.findAll()).thenReturn(List.of(new Organisation("12345678", "Nordic Mind Clinic")));
         Assertions.assertEquals(1, controller.getOrganisations().getBody().size());
 
-        // Missing CVR throws 400
-        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(Map.of("cvrNumber", "   ")));
+        // Missing CVR throws 400 (both null payload and non-null payload with null/blank cvrNumber)
+        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(null));
+        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, null, null, null, null, null, null, null, null, null, null, null, null)
+        ));
+        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, "   ", null, null, null, null, null, null, null, null, null, null, null)
+        ));
 
         // Missing org name for new CVR throws 400
         Mockito.when(organisationRepository.findByCvrNumber("99999999")).thenReturn(Optional.empty());
-        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(Map.of("cvrNumber", "99999999")));
+        Assertions.assertThrows(DomainException.class, () -> controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, "99999999", null, null, null, null, null, null, null, null, null, null, null)
+        ));
 
         // Create new Organisation & ProviderProfile
         UUID userUuid = UUID.randomUUID();
-        Map<String, String> payload = new HashMap<>();
-        payload.put("cvrNumber", "87654321");
-        payload.put("organisationName", "Københavns Psykoterapi ApS");
-        payload.put("userUuid", userUuid.toString());
-        payload.put("displayName", "Dr. Maja Holm");
-        payload.put("biography", "Specialist i traumer");
-        payload.put("workingHoursJson", "{\"mon_fri\":\"08:00-16:00\"}");
+        TherapistOnboardingRequestDto payload = new TherapistOnboardingRequestDto(
+                userUuid.toString(),
+                "Dr. Maja Holm",
+                "87654321",
+                "Københavns Psykoterapi ApS",
+                null, null, null, null, null, null, null,
+                "Specialist i traumer",
+                null,
+                "{\"mon_fri\":\"08:00-16:00\"}"
+        );
 
         Mockito.when(organisationRepository.findByCvrNumber("87654321")).thenReturn(Optional.empty());
         Mockito.when(providerProfileRepository.findByUserUuid(userUuid)).thenReturn(Optional.empty());
 
-        ResponseEntity<ProviderProfile> onboarded = controller.onboardTherapist(payload);
+        ResponseEntity<ProviderProfileDto> onboarded = controller.onboardTherapist(payload);
         Assertions.assertEquals(HttpStatus.OK, onboarded.getStatusCode());
-        Assertions.assertEquals("Dr. Maja Holm", onboarded.getBody().getDisplayName());
-        Assertions.assertEquals("87654321", onboarded.getBody().getOrganisation().getCvrNumber());
+        Assertions.assertEquals("Dr. Maja Holm", onboarded.getBody().displayName());
+        Assertions.assertEquals("87654321", onboarded.getBody().organisation().cvrNumber());
 
         // Join existing Organisation
         Organisation existingOrg = new Organisation("87654321", "Københavns Psykoterapi ApS");
         existingOrg.setId(UUID.randomUUID());
         Mockito.when(organisationRepository.findByCvrNumber("87654321")).thenReturn(Optional.of(existingOrg));
-        ResponseEntity<ProviderProfile> joined = controller.onboardTherapist(Map.of("cvrNumber", "87654321"));
+        ResponseEntity<ProviderProfileDto> joined = controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, "87654321", null, null, null, null, null, null, null, null, null, null, null)
+        );
         Assertions.assertEquals(HttpStatus.OK, joined.getStatusCode());
 
         // Test authenticated client onboarding via onboardTherapist(payload, auth)
@@ -203,9 +227,12 @@ public class ClinicPlatformServiceTest {
                 List.of(new SimpleGrantedAuthority("ROLE_client"))
         );
 
-        ResponseEntity<ProviderProfile> upgraded = controller.onboardTherapist(Map.of("cvrNumber", "87654321"), clientAuth);
+        ResponseEntity<ProviderProfileDto> upgraded = controller.onboardTherapist(
+                new TherapistOnboardingRequestDto(null, null, "87654321", null, null, null, null, null, null, null, null, null, null, null),
+                clientAuth
+        );
         Assertions.assertEquals(HttpStatus.OK, upgraded.getStatusCode());
-        Assertions.assertEquals(upgradingClientUuid, upgraded.getBody().getUserUuid());
+        Assertions.assertEquals(upgradingClientUuid, upgraded.getBody().userUuid());
     }
 
     @Test
@@ -234,24 +261,45 @@ public class ClinicPlatformServiceTest {
         Mockito.when(clientProfileRepository.findByUserId(therapistUuid)).thenReturn(Optional.of(clientProfile));
         Mockito.when(organisationRepository.findById(orgId)).thenReturn(Optional.of(org));
 
-        Map<String, Object> req = new HashMap<>();
-        req.put("name", "Traumeterapi (PCL-5 Opfølgning)");
-        req.put("description", "Individuel session");
-        req.put("durationMinutes", 60);
-        req.put("price", 2.0);
-        req.put("location", "Klinik / Online");
-        req.put("providerProfileId", providerId.toString());
-        req.put("organisationId", orgId.toString());
+        ServiceUpsertRequestDto req = new ServiceUpsertRequestDto(
+                "Traumeterapi (PCL-5 Opfølgning)", null,
+                "Individuel session", null,
+                60, 2.0, null, "Klinik / Online",
+                null, null, null, null,
+                providerId.toString(), orgId.toString()
+        );
 
-        ResponseEntity<Service> created = controller.createService(req);
+        ResponseEntity<ServiceDto> created = controller.createService(req);
         Assertions.assertEquals(HttpStatus.CREATED, created.getStatusCode());
-        Service svc = created.getBody();
-        Assertions.assertTrue(svc.getIsActive());
-        Assertions.assertEquals(60, svc.getDurationMinutes());
+        ServiceDto svcDto = created.getBody();
+        Assertions.assertTrue(svcDto.isActive());
+        Assertions.assertEquals(60, svcDto.durationMinutes());
 
+        // Cover payload == null in createService with onboarded therapist auth + nameDa fallback
+        Jwt therapistJwt = Jwt.withTokenValue("tok-svc")
+                .header("alg", "none")
+                .claim("sub", therapistUuid.toString())
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        Authentication therapistAuth = Mockito.mock(Authentication.class);
+        Mockito.when(therapistAuth.getPrincipal()).thenReturn(therapistJwt);
+        Assertions.assertNotNull(service.createService(null, therapistAuth));
+        Assertions.assertNotNull(service.createService(
+                new ServiceUpsertRequestDto(null, "Dansk Ydelse", null, null, null, null, null, null, null, null, null, null, providerId.toString(), orgId.toString()),
+                therapistAuth
+        ));
+
+        Service svc = new Service();
+        svc.setId(svcDto.id());
+        svc.setName(svcDto.name());
+        svc.setIsActive(true);
+        svc.setDurationMinutes(60);
+        svc.setProvider(provider);
+        svc.setOrganisation(org);
         Mockito.when(serviceRepository.findById(svc.getId())).thenReturn(Optional.of(svc));
-        ResponseEntity<Service> toggled = controller.toggleServiceActive(svc.getId());
-        Assertions.assertFalse(toggled.getBody().getIsActive());
+        ResponseEntity<ServiceDto> toggled = controller.toggleServiceActive(svc.getId());
+        Assertions.assertFalse(toggled.getBody().isActive());
 
         Mockito.when(serviceRepository.findAll()).thenReturn(List.of(svc));
         Assertions.assertEquals(1, controller.getAllServices().getBody().size());
@@ -264,36 +312,50 @@ public class ClinicPlatformServiceTest {
         UUID clientUuid = UUID.randomUUID();
         UUID therapistUuid = UUID.randomUUID();
 
-        ClientTherapistHandshake req = new ClientTherapistHandshake(
-                clientUuid, "Anna Jensen", therapistUuid, "Dr. Maja Holm", "Nordic Mind", "ACTIVE"
+        ClientTherapistHandshakeDto req = new ClientTherapistHandshakeDto(
+                null, clientUuid, "Anna Jensen", therapistUuid, "Dr. Maja Holm", "Nordic Mind", "ACTIVE",
+                null, null, null, null, null, null, null, null, null
         );
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.empty());
-        ResponseEntity<ClientTherapistHandshake> created = controller.createOrUpdateHandshake(req);
+        ResponseEntity<ClientTherapistHandshakeDto> created = controller.createOrUpdateHandshake(req);
         Assertions.assertEquals(HttpStatus.CREATED, created.getStatusCode());
-        Assertions.assertNotNull(created.getBody().getGrantedAt());
+        Assertions.assertNotNull(created.getBody().grantedAt());
 
         // Existing handshake update
-        UUID handshakeId = created.getBody().getId();
-        Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(created.getBody()));
-        ResponseEntity<ClientTherapistHandshake> reActivated = controller.createOrUpdateHandshake(req);
+        UUID handshakeId = created.getBody().id();
+        ClientTherapistHandshake existingEntity = new ClientTherapistHandshake(
+                clientUuid, "Anna Jensen", therapistUuid, "Dr. Maja Holm", "Nordic Mind", "ACTIVE"
+        );
+        existingEntity.setClientUuid(clientUuid);
+        existingEntity.setTherapistUuid(therapistUuid);
+        existingEntity.setId(handshakeId);
+        existingEntity.setGrantedAt(created.getBody().grantedAt());
+        Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(existingEntity));
+        ResponseEntity<ClientTherapistHandshakeDto> reActivated = controller.createOrUpdateHandshake(req);
         Assertions.assertEquals(HttpStatus.OK, reActivated.getStatusCode());
 
         // Revoke & Accept via PATCH
-        Mockito.when(handshakeRepository.findById(handshakeId)).thenReturn(Optional.of(created.getBody()));
-        ResponseEntity<ClientTherapistHandshake> revoked = controller.updateHandshakeStatus(handshakeId, Map.of("status", "REVOKED"));
-        Assertions.assertEquals("REVOKED", revoked.getBody().getStatus());
-        Assertions.assertNotNull(revoked.getBody().getRevokedAt());
+        Mockito.when(handshakeRepository.findById(handshakeId)).thenReturn(Optional.of(existingEntity));
+        ResponseEntity<ClientTherapistHandshakeDto> revoked = controller.updateHandshakeStatus(
+                handshakeId, new HandshakeStatusUpdateRequestDto("REVOKED", null, null, null, null, null, null, null)
+        );
+        Assertions.assertEquals("REVOKED", revoked.getBody().status());
+        Assertions.assertNotNull(revoked.getBody().revokedAt());
 
-        ResponseEntity<ClientTherapistHandshake> accepted = controller.updateHandshakeStatus(handshakeId, Map.of("status", "ACTIVE"));
-        Assertions.assertEquals("ACTIVE", accepted.getBody().getStatus());
-        Assertions.assertNull(accepted.getBody().getRevokedAt());
+        ResponseEntity<ClientTherapistHandshakeDto> accepted = controller.updateHandshakeStatus(
+                handshakeId, new HandshakeStatusUpdateRequestDto("ACTIVE", null, null, null, null, null, null, null)
+        );
+        Assertions.assertEquals("ACTIVE", accepted.getBody().status());
+        Assertions.assertNull(accepted.getBody().revokedAt());
 
-        Mockito.when(handshakeRepository.findByClientUuid(clientUuid)).thenReturn(List.of(created.getBody()));
-        Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of(created.getBody()));
+        Mockito.when(handshakeRepository.findByClientUuid(clientUuid)).thenReturn(List.of(existingEntity));
+        Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of(existingEntity));
         Assertions.assertEquals(1, controller.getClientHandshakes(clientUuid).getBody().size());
         Assertions.assertEquals(1, controller.getTherapistHandshakes(therapistUuid).getBody().size());
 
-        Assertions.assertThrows(DomainException.class, () -> controller.updateHandshakeStatus(UUID.randomUUID(), Map.of("status", "REVOKED")));
+        Assertions.assertThrows(DomainException.class, () -> controller.updateHandshakeStatus(
+                UUID.randomUUID(), new HandshakeStatusUpdateRequestDto("REVOKED", null, null, null, null, null, null, null)
+        ));
     }
 
     @Test
@@ -341,9 +403,16 @@ public class ClinicPlatformServiceTest {
         Authentication auth = Mockito.mock(Authentication.class);
         Mockito.when(auth.getPrincipal()).thenReturn(jwt);
 
-        ResponseEntity<Map<String, Object>> meTherapist = fullController.getCurrentUserContext(auth);
-        Assertions.assertEquals(true, meTherapist.getBody().get("isTherapist"));
-        Assertions.assertEquals(true, meTherapist.getBody().get("isAdmin"));
+        ResponseEntity<MeUserContextDto> meTherapist = fullController.getCurrentUserContext(auth);
+        Assertions.assertTrue(meTherapist.getBody().isTherapist());
+        Assertions.assertTrue(meTherapist.getBody().isAdmin());
+        Assertions.assertNotNull(meTherapist.getBody().userUuid());
+        Assertions.assertEquals("bjens", meTherapist.getBody().username());
+        Assertions.assertNotNull(meTherapist.getBody().roles());
+        Assertions.assertNotNull(meTherapist.getBody().clientProfile());
+        Assertions.assertNotNull(meTherapist.getBody().providerProfile());
+        Assertions.assertNotNull(meTherapist.getBody().canCreateServices());
+        Assertions.assertNotNull(meTherapist.getBody().missingProfileFields());
 
         // 3. /clinic/me with invalid UUID subject throws 401
         Jwt invalidSubJwt = Jwt.withTokenValue("tok-invalid")
@@ -370,9 +439,9 @@ public class ClinicPlatformServiceTest {
                 .build();
         Authentication edgeAuth = Mockito.mock(Authentication.class);
         Mockito.when(edgeAuth.getPrincipal()).thenReturn(edgeJwt);
-        ResponseEntity<Map<String, Object>> meEdge = fullController.getCurrentUserContext(edgeAuth);
-        Assertions.assertEquals(true, meEdge.getBody().get("isTherapist"));
-        Assertions.assertEquals(true, meEdge.getBody().get("isAdmin"));
+        ResponseEntity<MeUserContextDto> meEdge = fullController.getCurrentUserContext(edgeAuth);
+        Assertions.assertTrue(meEdge.getBody().isTherapist());
+        Assertions.assertTrue(meEdge.getBody().isAdmin());
 
         // 5. /clinic/me with non-Jwt principal throws 401 & JWT without realm_access succeeds
         Authentication stringAuth = Mockito.mock(Authentication.class);
@@ -410,23 +479,25 @@ public class ClinicPlatformServiceTest {
         Mockito.when(providerProfileRepository.findAll()).thenReturn(List.of(existingPp, new ProviderProfile()));
         Mockito.when(serviceRepository.findAll()).thenReturn(List.of(svc, orgOnlySvc, new Service()));
 
-        ResponseEntity<Map<String, Object>> dirResp = fullController.getMarketplaceDirectory();
+        ResponseEntity<ClinicDirectoryDto> dirResp = fullController.getMarketplaceDirectory();
         Assertions.assertEquals(HttpStatus.OK, dirResp.getStatusCode());
-        Assertions.assertNotNull(dirResp.getBody().get("organisations"));
+        Assertions.assertNotNull(dirResp.getBody().organisations());
+        Assertions.assertNotNull(dirResp.getBody().providers());
+        Assertions.assertNotNull(dirResp.getBody().services());
 
         // Also test handshake name resolution when clientName/therapistName are null
         UUID enrichClientUuid = UUID.randomUUID();
         ClientProfile enrichCp = new ClientProfile(enrichClientUuid, "Anders Sand", "1993-04-18", "Vej 1", "2100", "+4511223344", "a@b.dk");
         Mockito.when(clientProfileRepository.findByUserId(enrichClientUuid)).thenReturn(Optional.of(enrichCp));
-        ClientTherapistHandshake bareHandshake = new ClientTherapistHandshake();
-        bareHandshake.setClientUuid(enrichClientUuid);
-        bareHandshake.setTherapistUuid(userUuid);
-        bareHandshake.setStatus("PENDING");
+        ClientTherapistHandshakeDto bareHandshake = new ClientTherapistHandshakeDto(
+                null, enrichClientUuid, null, userUuid, null, null, "PENDING",
+                null, null, null, null, null, null, null, null, null
+        );
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(enrichClientUuid, userUuid)).thenReturn(Optional.empty());
-        ResponseEntity<ClientTherapistHandshake> enrichedHandshake = fullController.createOrUpdateHandshake(bareHandshake);
-        Assertions.assertEquals("Anders Sand", enrichedHandshake.getBody().getClientName());
-        Assertions.assertEquals("Bo Jensen (Aut. Psykolog)", enrichedHandshake.getBody().getTherapistName());
-        Assertions.assertEquals("Nordic Mind", enrichedHandshake.getBody().getOrganisationName());
+        ResponseEntity<ClientTherapistHandshakeDto> enrichedHandshake = fullController.createOrUpdateHandshake(bareHandshake);
+        Assertions.assertEquals("Anders Sand", enrichedHandshake.getBody().clientName());
+        Assertions.assertEquals("Bo Jensen (Aut. Psykolog)", enrichedHandshake.getBody().therapistName());
+        Assertions.assertEquals("Nordic Mind", enrichedHandshake.getBody().organisationName());
 
         // 7. /clinic/client/{clientUuid}/overview
         UUID clientUuid = UUID.randomUUID();
@@ -486,15 +557,35 @@ public class ClinicPlatformServiceTest {
         pcl.setSeverity("Moderate Symptoms");
         Mockito.when(pcl5Repository.findByClientUuid(clientUuid)).thenReturn(List.of(pcl));
 
-        ResponseEntity<Map<String, Object>> clientOverview = fullController.getClientOverview(clientUuid);
+        ResponseEntity<ClientOverviewDto> clientOverview = fullController.getClientOverview(clientUuid);
         Assertions.assertEquals(HttpStatus.OK, clientOverview.getStatusCode());
-        Assertions.assertEquals(3, ((List<?>) clientOverview.getBody().get("appointments")).size());
-        Assertions.assertEquals(3, ((List<?>) clientOverview.getBody().get("services")).size());
+        Assertions.assertEquals(3, clientOverview.getBody().appointments().size());
+        Assertions.assertEquals(3, clientOverview.getBody().services().size());
+        Assertions.assertNotNull(clientOverview.getBody().handshakes());
+        Assertions.assertNotNull(clientOverview.getBody().journals());
+        Assertions.assertNotNull(clientOverview.getBody().pcl5Tests());
+        Assertions.assertNotNull(clientOverview.getBody().providers());
+        ClientOverviewAppointmentDto ovApt0 = clientOverview.getBody().appointments().get(0);
+        Assertions.assertEquals("EMDR Session", ovApt0.title());
+        Assertions.assertEquals("SCHEDULED", ovApt0.status());
+        Assertions.assertEquals("DKK", ovApt0.currency());
+        Assertions.assertNotNull(ovApt0.id());
+        Assertions.assertNotNull(ovApt0.clientUuid());
+        Assertions.assertNotNull(ovApt0.therapistUuid());
+        Assertions.assertNotNull(ovApt0.serviceId());
+        Assertions.assertNotNull(ovApt0.serviceName());
+        Assertions.assertNotNull(ovApt0.startTime());
+        Assertions.assertNotNull(ovApt0.endTime());
+        ClientOverviewHandshakeDto ovHs0 = clientOverview.getBody().handshakes().get(0);
+        Assertions.assertEquals("ACTIVE", ovHs0.status());
+        Assertions.assertTrue(ovHs0.isCurrentlyValid());
+        Assertions.assertNotNull(ovHs0.allowedBranchesList());
+        Assertions.assertNotNull(ovHs0.customRestrictionsList());
 
         // Therapist viewing their own personal client overview must not see their own services
-        ResponseEntity<Map<String, Object>> therapistOwnClientOverview = fullController.getClientOverview(userUuid);
+        ResponseEntity<ClientOverviewDto> therapistOwnClientOverview = fullController.getClientOverview(userUuid);
         Assertions.assertEquals(HttpStatus.OK, therapistOwnClientOverview.getStatusCode());
-        Assertions.assertEquals(1, ((List<?>) therapistOwnClientOverview.getBody().get("services")).size());
+        Assertions.assertEquals(1, therapistOwnClientOverview.getBody().services().size());
 
         // Also test getClientOverview on 5-arg controller (null optional repos)
         Assertions.assertEquals(HttpStatus.OK, controller.getClientOverview(clientUuid).getStatusCode());
@@ -520,16 +611,24 @@ public class ClinicPlatformServiceTest {
         Mockito.when(journalEntryRepository.findByClientUuidOrderByTimestampDesc(client2Uuid)).thenReturn(List.of());
         Mockito.when(pcl5Repository.findByClientUuid(client2Uuid)).thenReturn(List.of());
 
-        ResponseEntity<Map<String, Object>> therapistOverview = fullController.getTherapistOverview(userUuid);
+        ResponseEntity<TherapistOverviewDto> therapistOverview = fullController.getTherapistOverview(userUuid);
         Assertions.assertEquals(HttpStatus.OK, therapistOverview.getStatusCode());
-        List<?> roster = (List<?>) therapistOverview.getBody().get("clients");
+        List<TherapistOverviewClientDto> roster = therapistOverview.getBody().clients();
         Assertions.assertEquals(2, roster.size());
+        Assertions.assertEquals(userUuid, therapistOverview.getBody().therapistUuid());
+        Assertions.assertNotNull(therapistOverview.getBody().dailyCounts());
+        Assertions.assertNotNull(therapistOverview.getBody().services());
+        TherapistOverviewAppointmentDto tApt0 = therapistOverview.getBody().appointments().get(0);
+        Assertions.assertEquals("EMDR Session", tApt0.title());
+        TherapistOverviewClientDto tCli0 = roster.get(0);
+        Assertions.assertNotNull(tCli0.uuid());
+        Assertions.assertNotNull(tCli0.handshakeStatus());
 
         // Non-existing therapist overview & 5-arg controller
         Assertions.assertEquals(HttpStatus.OK, controller.getTherapistOverview(UUID.randomUUID()).getStatusCode());
 
         // Update client profile endpoint
-        Assertions.assertNotNull(fullController.updateClientProfile(cp1));
+        Assertions.assertNotNull(fullController.updateClientProfile(service.toDto(cp1)));
     }
 
     @Test
@@ -562,9 +661,9 @@ public class ClinicPlatformServiceTest {
         Assertions.assertFalse(clientOnlyAuth.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_therapist".equals(a.getAuthority())));
 
-        ResponseEntity<Map<String, Object>> meClientOnly = controller.getCurrentUserContext(clientOnlyAuth);
+        ResponseEntity<MeUserContextDto> meClientOnly = controller.getCurrentUserContext(clientOnlyAuth);
         Assertions.assertEquals(HttpStatus.OK, meClientOnly.getStatusCode());
-        Assertions.assertEquals(false, meClientOnly.getBody().get("isTherapist"));
+        Assertions.assertFalse(meClientOnly.getBody().isTherapist());
 
         Jwt keycloakTherapistJwt = Jwt.withTokenValue("kc-therapist-jwt")
                 .header("alg", "none")
@@ -578,9 +677,9 @@ public class ClinicPlatformServiceTest {
         Assertions.assertTrue(keycloakTherapistAuth.getAuthorities().stream()
                 .anyMatch(a -> "ROLE_therapist".equals(a.getAuthority())));
 
-        ResponseEntity<Map<String, Object>> meTherapist = controller.getCurrentUserContext(keycloakTherapistAuth);
+        ResponseEntity<MeUserContextDto> meTherapist = controller.getCurrentUserContext(keycloakTherapistAuth);
         Assertions.assertEquals(HttpStatus.OK, meTherapist.getStatusCode());
-        Assertions.assertEquals(true, meTherapist.getBody().get("isTherapist"));
+        Assertions.assertTrue(meTherapist.getBody().isTherapist());
 
         Jwt malformedRealmJwt = Jwt.withTokenValue("malformed-jwt")
                 .header("alg", "none")
@@ -621,15 +720,12 @@ public class ClinicPlatformServiceTest {
         UUID therapistId = UUID.randomUUID();
         UUID providerProfileId = UUID.randomUUID();
 
-        Map<String, Object> payload = new HashMap<>();
-        payload.put("name", "Trauma Therapy");
-        payload.put("description", "EMDR session");
-        payload.put("price", "2.0");
-        payload.put("durationMinutes", 60);
-        payload.put("location", "København");
-        payload.put("therapistUuid", therapistId.toString());
+        ServiceUpsertRequestDto payloadWithoutProvider = new ServiceUpsertRequestDto(
+                "Trauma Therapy", null, "EMDR session", null, 60, 2.0, null,
+                "København", null, null, therapistId.toString(), null, null, null
+        );
 
-        DomainException ex = Assertions.assertThrows(DomainException.class, () -> controller.createService(payload));
+        DomainException ex = Assertions.assertThrows(DomainException.class, () -> controller.createService(payloadWithoutProvider));
         Assertions.assertEquals(400, ex.getStatus());
         Assertions.assertTrue(ex.getMessage().contains("CVR-nummer"));
         Assertions.assertTrue(ex.getMessage().contains("organisationsnavn"));
@@ -664,11 +760,14 @@ public class ClinicPlatformServiceTest {
             return s;
         });
 
-        payload.put("providerProfileId", providerProfileId.toString());
-        ResponseEntity<Service> created = controller.createService(payload);
+        ServiceUpsertRequestDto payload = new ServiceUpsertRequestDto(
+                "Trauma Therapy", null, "EMDR session", null, 60, 2.0, null,
+                "København", null, null, therapistId.toString(), null, providerProfileId.toString(), null
+        );
+        ResponseEntity<ServiceDto> created = controller.createService(payload);
         Assertions.assertEquals(HttpStatus.CREATED, created.getStatusCode());
         Assertions.assertNotNull(created.getBody());
-        Assertions.assertEquals("Trauma Therapy", created.getBody().getName());
+        Assertions.assertEquals("Trauma Therapy", created.getBody().name());
     }
 
     @Test
@@ -726,48 +825,38 @@ public class ClinicPlatformServiceTest {
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existingService));
         Mockito.when(serviceRepository.findAll()).thenReturn(List.of(existingService, duplicateService));
 
-        Map<String, String> onboardPayload = new HashMap<>();
-        onboardPayload.put("cvrNumber", "12345678");
-        onboardPayload.put("organisationName", "Psykologhuset Updated");
-        onboardPayload.put("address", "Ny Adresse 1");
-        onboardPayload.put("postalCode", "1000");
-        onboardPayload.put("phoneNumber", "+4599887766");
-        onboardPayload.put("email", "ny@klinik.dk");
-        onboardPayload.put("videoMeetingUrl", "https://meet.jit.si/custom-room");
-        onboardPayload.put("userUuid", "not-a-valid-uuid");
+        TherapistOnboardingRequestDto onboardPayload = new TherapistOnboardingRequestDto(
+                "not-a-valid-uuid", null, "12345678", "Psykologhuset Updated",
+                "Ny Adresse 1", "1000", "+4599887766", "ny@klinik.dk",
+                "https://meet.jit.si/custom-room", null, null, null, null, null
+        );
         Assertions.assertEquals(HttpStatus.OK, controller.onboardTherapist(onboardPayload).getStatusCode());
 
-        Map<String, Object> createPayload = new HashMap<>();
-        createPayload.put("name", "Trauma Therapy");
-        createPayload.put("description", "Updated Desc");
-        createPayload.put("price", 3.0);
-        createPayload.put("durationMinutes", 60);
-        createPayload.put("location", "Online Video");
-        createPayload.put("userUuid", therapistId.toString());
+        ServiceUpsertRequestDto createPayload = new ServiceUpsertRequestDto(
+                "Trauma Therapy", null, "Updated Desc", null, 60, 3.0, null,
+                "Online Video", null, null, null, therapistId.toString(), null, null
+        );
         Assertions.assertEquals(HttpStatus.CREATED, controller.createService(createPayload).getStatusCode());
 
-        Map<String, Object> updatePayload = new HashMap<>();
-        updatePayload.put("nameDa", "Trauma Therapy v2");
-        updatePayload.put("descriptionDa", "Updated Description Da");
-        updatePayload.put("durationMinutes", 90);
-        updatePayload.put("priceDkk", 4.0);
-        updatePayload.put("location", "Hjemmebesøg hos klienten");
-        updatePayload.put("isActive", true);
-        updatePayload.put("providerProfileId", providerProfileId.toString());
-        updatePayload.put("organisationId", orgId.toString());
-        updatePayload.put("userUuid", therapistId.toString());
-        ResponseEntity<Service> updatedSvc = controller.updateService(serviceId, updatePayload, null);
+        ServiceUpsertRequestDto updatePayload = new ServiceUpsertRequestDto(
+                null, "Trauma Therapy v2", null, "Updated Description Da", 90, null, 4.0,
+                "Hjemmebesøg hos klienten", null, true, null, therapistId.toString(),
+                providerProfileId.toString(), orgId.toString()
+        );
+        ResponseEntity<ServiceDto> updatedSvc = controller.updateService(serviceId, updatePayload, null);
         Assertions.assertEquals(HttpStatus.OK, updatedSvc.getStatusCode());
-        Assertions.assertEquals(90, updatedSvc.getBody().getDurationMinutes());
+        Assertions.assertEquals(90, updatedSvc.getBody().durationMinutes());
 
         Assertions.assertThrows(DomainException.class, () -> controller.updateService(UUID.randomUUID(), updatePayload, null));
         Service bareService = new Service();
         UUID bareId = UUID.randomUUID();
         Mockito.when(serviceRepository.findById(bareId)).thenReturn(Optional.of(bareService));
-        Assertions.assertThrows(DomainException.class, () -> controller.updateService(bareId, Map.of(), null));
+        Assertions.assertThrows(DomainException.class, () -> controller.updateService(bareId, null, null));
 
-        ResponseEntity<Map<String, Object>> delResp = controller.deleteService(serviceId);
+        ResponseEntity<DeleteServiceResponseDto> delResp = controller.deleteService(serviceId);
         Assertions.assertEquals(HttpStatus.OK, delResp.getStatusCode());
+        Assertions.assertEquals(serviceId, delResp.getBody().deletedId());
+        Assertions.assertTrue(delResp.getBody().deletedCount() >= 1);
         Assertions.assertThrows(DomainException.class, () -> controller.deleteService(UUID.randomUUID()));
 
         ClientTherapistHandshake hs = new ClientTherapistHandshake(clientUuid, "Anders", therapistId, "Dr. Jensen", "Psykologhuset", "ACTIVE");
@@ -791,27 +880,19 @@ public class ClinicPlatformServiceTest {
         Assertions.assertFalse(hs.isCurrentlyValid());
 
         Mockito.when(handshakeRepository.findById(hs.getId())).thenReturn(Optional.of(hs));
-        Map<String, String> hsDates = new HashMap<>();
-        hsDates.put("status", "ACTIVE");
-        hsDates.put("validFrom", "2026-01-01");
-        hsDates.put("validTo", "2026-12-31");
-        hsDates.put("historyStartDate", "2026-01-01");
-        hsDates.put("historyEndDate", "2026-12-31");
-        controller.updateHandshakeStatus(hs.getId(), hsDates);
-
-        Map<String, String> hsBlankDates = new HashMap<>();
-        hsBlankDates.put("validFrom", "");
-        hsBlankDates.put("validTo", "");
-        hsBlankDates.put("historyStartDate", "");
-        hsBlankDates.put("historyEndDate", "");
-        controller.updateHandshakeStatus(hs.getId(), hsBlankDates);
+        controller.updateHandshakeStatus(hs.getId(), new HandshakeStatusUpdateRequestDto(
+                "ACTIVE", "2026-01-01", "2026-12-31", "2026-01-01", "2026-12-31", null, null, null
+        ));
+        controller.updateHandshakeStatus(hs.getId(), new HandshakeStatusUpdateRequestDto(
+                null, "", "", "", "", null, null, null
+        ));
 
         hs.setValidFrom(LocalDate.of(2026, 1, 1));
         hs.setValidTo(LocalDate.of(2026, 12, 31));
         hs.setHistoryStartDate(LocalDate.of(2026, 1, 1));
         hs.setHistoryEndDate(LocalDate.of(2026, 12, 31));
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistId)).thenReturn(Optional.of(hs));
-        controller.createOrUpdateHandshake(hs);
+        controller.createOrUpdateHandshake(ClientTherapistHandshakeDto.fromEntity(hs));
 
         AppointmentPort aptRepo = Mockito.mock(AppointmentPort.class);
         JournalPort entryRepo = Mockito.mock(JournalPort.class);
@@ -860,14 +941,15 @@ public class ClinicPlatformServiceTest {
         Authentication therapistAuth = Mockito.mock(Authentication.class);
         Mockito.when(therapistAuth.getPrincipal()).thenReturn(therapistJwt);
 
-        Map<String, Object> partialUpdate = new HashMap<>();
-        partialUpdate.put("name", "Direct Name");
-        partialUpdate.put("description", "Direct Desc");
-        partialUpdate.put("price", 800.0);
-        partialUpdate.put("therapistUuid", therapistId.toString());
+        ServiceUpsertRequestDto partialUpdate = new ServiceUpsertRequestDto(
+                "Direct Name", null, "Direct Desc", null, null, 800.0, null,
+                null, null, null, therapistId.toString(), null, null, null
+        );
         richCtrl.updateService(serviceId, partialUpdate, therapistAuth);
 
-        Map<String, Object> authOnlyUpdate = new HashMap<>();
+        ServiceUpsertRequestDto authOnlyUpdate = new ServiceUpsertRequestDto(
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null
+        );
         richCtrl.updateService(serviceId, authOnlyUpdate, therapistAuth);
     }
 
@@ -936,9 +1018,9 @@ public class ClinicPlatformServiceTest {
                 .build();
         Authentication rolePrefixedAuth = Mockito.mock(Authentication.class);
         Mockito.when(rolePrefixedAuth.getPrincipal()).thenReturn(rolePrefixedJwt);
-        Map<String, Object> ctx = cps.getCurrentUserContext(rolePrefixedAuth);
-        Assertions.assertEquals("Fallback Name", ctx.get("fullName"));
-        Assertions.assertEquals("fallback@mail.com", ctx.get("email"));
+        MeUserContextDto ctx = cps.getCurrentUserContext(rolePrefixedAuth);
+        Assertions.assertEquals("Fallback Name", ctx.fullName());
+        Assertions.assertEquals("fallback@mail.com", ctx.email());
 
         Appointment aptNullStart = new Appointment(null, therapistUuid, null, null, "No Start", "CONFIRMED");
         aptNullStart.setLocation("Hos klient");
@@ -956,15 +1038,9 @@ public class ClinicPlatformServiceTest {
         cps.getTherapistOverview(therapistUuid);
         controller.getTherapistOverview(therapistUuid);
 
-        Map<String, String> nullFieldsPayload = new HashMap<>();
-        nullFieldsPayload.put("cvrNumber", "12345678");
-        nullFieldsPayload.put("organisationName", "");
-        nullFieldsPayload.put("address", null);
-        nullFieldsPayload.put("postalCode", null);
-        nullFieldsPayload.put("phoneNumber", null);
-        nullFieldsPayload.put("email", null);
-        nullFieldsPayload.put("videoMeetingUrl", null);
-        nullFieldsPayload.put("userUuid", "undefined");
+        TherapistOnboardingRequestDto nullFieldsPayload = new TherapistOnboardingRequestDto(
+                "undefined", null, "12345678", "", null, null, null, null, null, null, null, null, null, null
+        );
         Organisation existingOrg = new Organisation("12345678", "OrgName");
         existingOrg.setVideoMeetingUrl("https://org-video");
         Mockito.when(organisationRepository.findByCvrNumber("12345678")).thenReturn(Optional.of(existingOrg));
@@ -973,9 +1049,11 @@ public class ClinicPlatformServiceTest {
         Mockito.when(providerProfileRepository.findByUserUuid(any())).thenReturn(Optional.of(existingProfWithVideo));
         cps.onboardTherapist(nullFieldsPayload, nonJwtAuth);
 
-        nullFieldsPayload.put("userUuid", "null");
+        TherapistOnboardingRequestDto nullFieldsPayload2 = new TherapistOnboardingRequestDto(
+                "null", null, "12345678", "", null, null, null, null, null, null, null, null, null, null
+        );
         existingProfWithVideo.setVideoMeetingUrl("   ");
-        cps.onboardTherapist(nullFieldsPayload, null);
+        cps.onboardTherapist(nullFieldsPayload2, null);
 
         Organisation blankOrg = new Organisation("   ", "   ");
         blankOrg.setAddress("   ");
@@ -1000,12 +1078,10 @@ public class ClinicPlatformServiceTest {
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(validPp));
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(validPp));
 
-        Map<String, Object> createFromJwt = new HashMap<>();
-        createFromJwt.put("name", "JWT Service");
-        createFromJwt.put("therapistUuid", "   ");
-        createFromJwt.put("userUuid", "   ");
-        createFromJwt.put("providerProfileId", "   ");
-        createFromJwt.put("organisationId", "   ");
+        ServiceUpsertRequestDto createFromJwt = new ServiceUpsertRequestDto(
+                "JWT Service", null, null, null, null, null, null, null, null, null,
+                "   ", "   ", "   ", "   "
+        );
         cps.createService(createFromJwt, tAuth);
 
         ProviderProfile ppNoUserUuid = new ProviderProfile();
@@ -1014,9 +1090,10 @@ public class ClinicPlatformServiceTest {
         ppNoUserUuid.setWorkingHoursJson("08:00-16:00");
         ppNoUserUuid.setOrganisation(validOrg);
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(ppNoUserUuid));
-        Map<String, Object> createViaProviderId = new HashMap<>();
-        createViaProviderId.put("name", "ProviderId Service");
-        createViaProviderId.put("providerProfileId", providerId.toString());
+        ServiceUpsertRequestDto createViaProviderId = new ServiceUpsertRequestDto(
+                "ProviderId Service", null, null, null, null, null, null, null, null, null,
+                null, null, providerId.toString(), null
+        );
         cps.createService(createViaProviderId, null);
 
         Service existingSvc = new Service();
@@ -1024,12 +1101,10 @@ public class ClinicPlatformServiceTest {
         existingSvc.setProvider(ppNoUserUuid);
         existingSvc.setOrganisation(validOrg);
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(existingSvc));
-        Map<String, Object> updMap = new HashMap<>();
-        updMap.put("therapistUuid", "   ");
-        updMap.put("userUuid", "   ");
-        updMap.put("providerProfileId", "   ");
-        updMap.put("organisationId", "   ");
-        updMap.put("isActive", null);
+        ServiceUpsertRequestDto updMap = new ServiceUpsertRequestDto(
+                null, null, null, null, null, null, null, null, null, null,
+                "   ", "   ", "   ", "   "
+        );
         cps.updateService(serviceId, updMap, null);
 
         Service nullFieldsSvc = new Service();
@@ -1090,9 +1165,9 @@ public class ClinicPlatformServiceTest {
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(validPp));
         cps.getTherapistOverview(therapistUuid);
 
-        Map<String, String> blankUuidOnboard = new HashMap<>();
-        blankUuidOnboard.put("cvrNumber", "12345678");
-        blankUuidOnboard.put("userUuid", "   ");
+        TherapistOnboardingRequestDto blankUuidOnboard = new TherapistOnboardingRequestDto(
+                "   ", null, "12345678", null, null, null, null, null, null, null, null, null, null, null
+        );
         cps.onboardTherapist(blankUuidOnboard, null);
 
         Organisation nullCvrAndNameOrg = new Organisation(null, null);
@@ -1145,17 +1220,20 @@ public class ClinicPlatformServiceTest {
 
         cps.createService(createViaProviderId, nonJwtAuth);
 
-        Map<String, Object> createBothIds = new HashMap<>();
-        createBothIds.put("name", "BothIds Service");
-        createBothIds.put("therapistUuid", therapistUuid.toString());
-        createBothIds.put("providerProfileId", providerId.toString());
+        ServiceUpsertRequestDto createBothIds = new ServiceUpsertRequestDto(
+                "BothIds Service", null, null, null, null, null, null, null, null, null,
+                therapistUuid.toString(), null, providerId.toString(), null
+        );
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(validPp));
         cps.createService(createBothIds, null);
 
         UUID unknownProvId = UUID.randomUUID();
         Mockito.when(providerProfileRepository.findById(unknownProvId)).thenReturn(Optional.empty());
-        createBothIds.put("providerProfileId", unknownProvId.toString());
-        cps.createService(createBothIds, null);
+        ServiceUpsertRequestDto createBothIdsUnknownProv = new ServiceUpsertRequestDto(
+                "BothIds Service", null, null, null, null, null, null, null, null, null,
+                therapistUuid.toString(), null, unknownProvId.toString(), null
+        );
+        cps.createService(createBothIdsUnknownProv, null);
 
         ProviderProfile ppNoOrg = new ProviderProfile();
         ppNoOrg.setId(providerId);
@@ -1164,6 +1242,7 @@ public class ClinicPlatformServiceTest {
         ppNoOrg.setOrganisation(null);
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(ppNoOrg));
         Assertions.assertThrows(DomainException.class, () -> cps.createService(createViaProviderId, null));
+        Assertions.assertThrows(DomainException.class, () -> cps.createService(null, null));
 
         ClinicPlatformService lenientCps = new ClinicPlatformService(
                 clientProfileRepository, organisationRepository, providerProfileRepository,
@@ -1175,49 +1254,48 @@ public class ClinicPlatformServiceTest {
             }
         };
         Mockito.when(providerProfileRepository.findById(unknownProvId)).thenReturn(Optional.empty());
-        Map<String, Object> nullProvOrgPayload = new HashMap<>();
-        nullProvOrgPayload.put("name", "ProviderId Service");
-        nullProvOrgPayload.put("providerProfileId", unknownProvId.toString());
+        ServiceUpsertRequestDto nullProvOrgPayload = new ServiceUpsertRequestDto(
+                "ProviderId Service", null, null, null, null, null, null, null, null, null,
+                null, null, unknownProvId.toString(), null
+        );
         lenientCps.createService(nullProvOrgPayload, null);
 
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(statefulMockPp));
         existingSvc.setProvider(statefulMockPp);
         existingSvc.setOrganisation(validOrg);
-        Map<String, Object> updNullIds = new HashMap<>();
-        updNullIds.put("providerProfileId", null);
-        updNullIds.put("organisationId", null);
-        cps.updateService(serviceId, updNullIds, nonJwtAuth);
+        cps.updateService(serviceId, new ServiceUpsertRequestDto(null, null, null, null, null, null, null, null, null, null, null, null, null, null), nonJwtAuth);
 
         existingSvc.setProvider(ppNoOrg);
         existingSvc.setOrganisation(null);
-        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, Map.of(), null));
+        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, null, null));
 
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(sSingleMatch));
         cps.deleteService(serviceId);
         sSingleMatch.setIsActive(false);
         Assertions.assertTrue(cps.toggleServiceActive(serviceId).getIsActive());
 
-        ClientTherapistHandshake hsNullUuids = new ClientTherapistHandshake(null, null, null, null, null, "REVOKED");
+        ClientTherapistHandshakeDto hsNullUuids = new ClientTherapistHandshakeDto(
+                null, null, null, null, null, null, "REVOKED",
+                null, null, null, null, null, null, null, null, null
+        );
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(null, null)).thenReturn(Optional.empty());
         cps.createOrUpdateHandshake(hsNullUuids);
 
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(ppNoOrg));
-        ClientTherapistHandshake hsRevokedReq = new ClientTherapistHandshake(clientUuid, null, therapistUuid, null, null, "REVOKED");
+        ClientTherapistHandshakeDto hsRevokedReq = new ClientTherapistHandshakeDto(
+                null, clientUuid, null, therapistUuid, null, null, "REVOKED",
+                null, null, null, null, null, null, null, null, null
+        );
         ClientTherapistHandshake hsExistingWithFields = new ClientTherapistHandshake(clientUuid, "Anders", therapistUuid, "Dr. Jensen", "Org", "ACTIVE");
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsExistingWithFields));
         cps.createOrUpdateHandshake(hsRevokedReq);
 
         UUID hsId = UUID.randomUUID();
         Mockito.when(handshakeRepository.findById(hsId)).thenReturn(Optional.of(hsExistingWithFields));
-        Map<String, String> hsNullValues = new HashMap<>();
-        hsNullValues.put("status", null);
-        hsNullValues.put("validFrom", null);
-        hsNullValues.put("validTo", null);
-        hsNullValues.put("historyStartDate", null);
-        hsNullValues.put("historyEndDate", null);
-        cps.updateHandshakeStatus(hsId, hsNullValues);
-        cps.updateHandshakeStatus(hsId, Map.of("status", "   "));
-        cps.updateHandshakeStatus(hsId, Map.of("status", "PENDING"));
+        cps.updateHandshakeStatus(hsId, null);
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(null, null, null, null, null, null, null, null));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto("   ", null, null, null, null, null, null, null));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto("PENDING", null, null, null, null, null, null, null));
 
         Jwt noSubJwt = Jwt.withTokenValue("tok")
                 .header("alg", "none")
@@ -1263,12 +1341,12 @@ public class ClinicPlatformServiceTest {
         svcNoProvNoOrg.setOrganisation(null);
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(svcNoProvNoOrg));
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(validPp));
-        cps.updateService(serviceId, Map.of(), tAuth);
+        cps.updateService(serviceId, null, tAuth);
 
         svcNoProvNoOrg.setProvider(null);
         svcNoProvNoOrg.setOrganisation(null);
-        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, Map.of(), null));
-        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, Map.of(), nonJwtAuth));
+        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, null, null));
+        Assertions.assertThrows(DomainException.class, () -> cps.updateService(serviceId, null, nonJwtAuth));
 
         Jwt nonListRolesJwt = Jwt.withTokenValue("tok3")
                 .header("alg", "none")
@@ -1283,7 +1361,10 @@ public class ClinicPlatformServiceTest {
         cps.getCurrentUserContext(nonListRolesAuth);
 
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(sSingleMatch));
-        controller.updateService(serviceId, Map.of("name", "Updated 2-arg", "therapistUuid", therapistUuid.toString()));
+        controller.updateService(serviceId, new ServiceUpsertRequestDto(
+                "Updated 2-arg", null, null, null, null, null, null, null, null, null,
+                therapistUuid.toString(), null, null, null
+        ));
 
         pp1.setUser(new UserEntity());
         Assertions.assertNotNull(pp1.getUser());
@@ -1357,32 +1438,30 @@ public class ClinicPlatformServiceTest {
         Assertions.assertTrue(branchHs.hasCustomRestriction("NO_MOOD_SCORES"));
         Assertions.assertFalse(branchHs.hasCustomRestriction("OTHER_FLAG"));
 
-        Map<String, String> onboardIban = new HashMap<>();
-        onboardIban.put("cvrNumber", "12345678");
-        onboardIban.put("iban", "DK5000400440116243");
-        onboardIban.put("currency", "EUR");
+        TherapistOnboardingRequestDto onboardIban = new TherapistOnboardingRequestDto(
+                null, null, "12345678", null, null, null, null, null, null, "DK5000400440116243", "EUR", null, null, null
+        );
         cps.onboardTherapist(onboardIban, null);
 
-        Map<String, String> onboardNullIbanCurr = new HashMap<>();
-        onboardNullIbanCurr.put("cvrNumber", "12345678");
-        onboardNullIbanCurr.put("iban", null);
-        onboardNullIbanCurr.put("currency", null);
+        TherapistOnboardingRequestDto onboardNullIbanCurr = new TherapistOnboardingRequestDto(
+                null, null, "12345678", null, null, null, null, null, null, null, null, null, null, null
+        );
         ProviderProfile existingProfWithIban = new ProviderProfile();
         existingProfWithIban.setIban("DK1122334455667788");
         existingProfWithIban.setCurrency("SEK");
         Mockito.when(providerProfileRepository.findByUserUuid(any())).thenReturn(Optional.of(existingProfWithIban));
         cps.onboardTherapist(onboardNullIbanCurr, null);
 
-        Map<String, String> onboardBlankCurr = new HashMap<>();
-        onboardBlankCurr.put("cvrNumber", "12345678");
-        onboardBlankCurr.put("currency", "   ");
+        TherapistOnboardingRequestDto onboardBlankCurr = new TherapistOnboardingRequestDto(
+                null, null, "12345678", null, null, null, null, null, null, null, "   ", null, null, null
+        );
         ReflectionTestUtils.setField(existingProfWithIban, "iban", null);
         ReflectionTestUtils.setField(existingProfWithIban, "currency", null);
         cps.onboardTherapist(onboardBlankCurr, null);
 
-        Map<String, String> onboardInvalidCurr = new HashMap<>();
-        onboardInvalidCurr.put("cvrNumber", "12345678");
-        onboardInvalidCurr.put("currency", "INVALID_CURR");
+        TherapistOnboardingRequestDto onboardInvalidCurr = new TherapistOnboardingRequestDto(
+                null, null, "12345678", null, null, null, null, null, null, null, "INVALID_CURR", null, null, null
+        );
         Assertions.assertThrows(DomainException.class, () -> cps.onboardTherapist(onboardInvalidCurr, null));
 
         ProviderProfile ppWithIban = new ProviderProfile();
@@ -1396,53 +1475,59 @@ public class ClinicPlatformServiceTest {
         orgNullIban.setIban(null);
         Assertions.assertTrue(cps.getMissingProfileFields(ppBlankIban, orgNullIban, cp2).contains("IBAN"));
 
-        Map<String, Object> createBlankCurr = new HashMap<>(createViaProviderId);
-        createBlankCurr.put("currency", "   ");
+        ServiceUpsertRequestDto createBlankCurr = new ServiceUpsertRequestDto(
+                "ProviderId Service", null, null, null, null, null, null, null, "   ", null,
+                null, null, providerId.toString(), null
+        );
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(validPp));
         cps.createService(createBlankCurr, null);
 
-        Map<String, Object> createOrgOnlyCurr = new HashMap<>();
-        createOrgOnlyCurr.put("name", "OrgOnly Service");
-        createOrgOnlyCurr.put("organisationId", orgId.toString());
+        ServiceUpsertRequestDto createOrgOnlyCurr = new ServiceUpsertRequestDto(
+                "OrgOnly Service", null, null, null, null, null, null, null, null, null,
+                null, null, null, orgId.toString()
+        );
         Mockito.when(organisationRepository.findById(orgId)).thenReturn(Optional.of(validOrg));
         lenientCps.createService(createOrgOnlyCurr, null);
 
-        Map<String, Object> createInvalidCurr = new HashMap<>(createViaProviderId);
-        createInvalidCurr.put("currency", "INVALID_CURR");
+        ServiceUpsertRequestDto createInvalidCurr = new ServiceUpsertRequestDto(
+                "ProviderId Service", null, null, null, null, null, null, null, "INVALID_CURR", null,
+                null, null, providerId.toString(), null
+        );
         Mockito.when(providerProfileRepository.findById(providerId)).thenReturn(Optional.of(validPp));
         Assertions.assertThrows(DomainException.class, () -> cps.createService(createInvalidCurr, null));
 
         Mockito.when(serviceRepository.findById(serviceId)).thenReturn(Optional.of(sSingleMatch));
         Assertions.assertThrows(
                 DomainException.class,
-                () -> cps.updateService(serviceId, Map.of("currency", "INVALID_CURR", "therapistUuid", therapistUuid.toString()), null)
+                () -> cps.updateService(serviceId, new ServiceUpsertRequestDto(
+                        null, null, null, null, null, null, null, null, "INVALID_CURR", null,
+                        therapistUuid.toString(), null, null, null
+                ), null)
         );
-        cps.updateService(serviceId, Map.of("currency", "EUR", "therapistUuid", therapistUuid.toString()), null);
-        Map<String, Object> updNullCurr = new HashMap<>();
-        updNullCurr.put("currency", null);
-        updNullCurr.put("therapistUuid", therapistUuid.toString());
-        cps.updateService(serviceId, updNullCurr, null);
+        cps.updateService(serviceId, new ServiceUpsertRequestDto(
+                null, null, null, null, null, null, null, null, "EUR", null,
+                therapistUuid.toString(), null, null, null
+        ), null);
+        cps.updateService(serviceId, new ServiceUpsertRequestDto(
+                null, null, null, null, null, null, null, null, null, null,
+                therapistUuid.toString(), null, null, null
+        ), null);
 
         ClientTherapistHandshake hsWithBranch = new ClientTherapistHandshake(clientUuid, "Anders", therapistUuid, "Dr", "Org", "ACTIVE");
         hsWithBranch.setAllowedBranches("branch-1");
         hsWithBranch.setCustomRestrictions("NO_MOOD_SCORES,NO_PCL5_SCORES");
         Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsExistingWithFields));
-        cps.createOrUpdateHandshake(hsWithBranch);
+        cps.createOrUpdateHandshake(ClientTherapistHandshakeDto.fromEntity(hsWithBranch));
 
-        Map<String, String> hsBranchPatch = new HashMap<>();
-        hsBranchPatch.put("allowedBranches", "branch-1");
-        hsBranchPatch.put("customRestrictions", "NO_MOOD_SCORES");
-        cps.updateHandshakeStatus(hsId, hsBranchPatch);
-
-        Map<String, String> hsBranchBlankPatch = new HashMap<>();
-        hsBranchBlankPatch.put("allowedBranches", "   ");
-        hsBranchBlankPatch.put("customRestrictions", "   ");
-        cps.updateHandshakeStatus(hsId, hsBranchBlankPatch);
-
-        Map<String, String> hsBranchNullPatch = new HashMap<>();
-        hsBranchNullPatch.put("allowedBranches", null);
-        hsBranchNullPatch.put("customRestrictions", null);
-        cps.updateHandshakeStatus(hsId, hsBranchNullPatch);
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, "branch-1", "NO_MOOD_SCORES", null
+        ));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, "   ", "   ", null
+        ));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, null, null, null
+        ));
 
         hsExistingWithFields.setStatus("ACTIVE");
         hsExistingWithFields.setAllowedBranches("branch-1");
@@ -1488,19 +1573,17 @@ public class ClinicPlatformServiceTest {
         Assertions.assertEquals(List.of("branch-a", "branch-c", "branch-b"), combinedBranches);
 
         hsWithBranch.setBranchRestrictions("branch-1:NO_MOOD_SCORES");
-        cps.createOrUpdateHandshake(hsWithBranch);
+        cps.createOrUpdateHandshake(ClientTherapistHandshakeDto.fromEntity(hsWithBranch));
 
-        Map<String, String> hsBrMatrixPatch = new HashMap<>();
-        hsBrMatrixPatch.put("branchRestrictions", "branch-1:NO_MOOD_SCORES;branch-2:READ_ONLY_TIMELINE");
-        cps.updateHandshakeStatus(hsId, hsBrMatrixPatch);
-
-        Map<String, String> hsBrBlankPatch = new HashMap<>();
-        hsBrBlankPatch.put("branchRestrictions", "   ");
-        cps.updateHandshakeStatus(hsId, hsBrBlankPatch);
-
-        Map<String, String> hsBrNullPatch = new HashMap<>();
-        hsBrNullPatch.put("branchRestrictions", null);
-        cps.updateHandshakeStatus(hsId, hsBrNullPatch);
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, null, null, "branch-1:NO_MOOD_SCORES;branch-2:READ_ONLY_TIMELINE"
+        ));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, null, null, "   "
+        ));
+        cps.updateHandshakeStatus(hsId, new HandshakeStatusUpdateRequestDto(
+                null, null, null, null, null, null, null, null
+        ));
 
         ClientTherapistHandshake hsOptTest = new ClientTherapistHandshake(clientUuid, "Anders", therapistUuid, "Bo", "Nordic", "ACTIVE");
         hsOptTest.setRevokedAt(LocalDateTime.now());
@@ -1707,11 +1790,11 @@ public class ClinicPlatformServiceTest {
         Assertions.assertEquals(3, controller.getServices(null, true).getBody().size());
 
         // Therapist A receives personal A + shared org service, NOT Therapist B's personal service
-        List<Service> allForA = controller.getServices(therapistUuidA, false).getBody();
+        List<ServiceDto> allForA = controller.getServices(therapistUuidA, false).getBody();
         Assertions.assertEquals(3, allForA.size());
-        Assertions.assertFalse(allForA.stream().anyMatch(s -> "Ydelse B Personlig".equals(s.getName())));
+        Assertions.assertFalse(allForA.stream().anyMatch(s -> "Ydelse B Personlig".equals(s.name())));
 
-        List<Service> activeForA = controller.getServices(therapistUuidA, true).getBody();
+        List<ServiceDto> activeForA = controller.getServices(therapistUuidA, true).getBody();
         Assertions.assertEquals(2, activeForA.size());
 
         // Unknown therapist returns empty list without falling back to all services
@@ -1721,10 +1804,15 @@ public class ClinicPlatformServiceTest {
         Assertions.assertTrue(serviceRepository.findServiceById(activeServiceA.getId()).isPresent());
 
         // Overview excludes viewing user from providers list
-        Map<String, Object> overviewForA = controller.getClientOverview(therapistUuidA).getBody();
-        List<?> visibleProviders = (List<?>) overviewForA.get("providers");
+        ClientOverviewDto overviewForA = controller.getClientOverview(therapistUuidA).getBody();
+        List<ProviderProfileDto> visibleProviders = overviewForA.providers();
         Assertions.assertEquals(1, visibleProviders.size());
     }
+<<<<<<< HEAD
+<<<<<<< HEAD
+=======
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
     @Test
     public void testOnboardTherapistBioDaAndIbanBranches() {
@@ -1744,10 +1832,15 @@ public class ClinicPlatformServiceTest {
         existingWithIban.setIban("DK99OWN00005678");
         Mockito.when(providerProfileRepository.findByUserUuid(thUuid)).thenReturn(Optional.of(existingWithIban));
 
+<<<<<<< HEAD
         ProviderProfile savedOwn = service.onboardTherapist(Map.of(
                 "cvrNumber", "55667788",
                 "userUuid", thUuid.toString(),
                 "bioDa", "Dansk biografi tekst"
+=======
+        ProviderProfile savedOwn = service.onboardTherapist(new TherapistOnboardingRequestDto(
+                thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, "Dansk biografi tekst", null
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         ), null);
         Assertions.assertEquals("DK99OWN00005678", savedOwn.getIban());
         Assertions.assertEquals("Dansk biografi tekst", savedOwn.getBiography());
@@ -1755,11 +1848,20 @@ public class ClinicPlatformServiceTest {
         // 2. Existing profile with blank whitespace IBAN & neither biography nor bioDa
         existingWithIban.setIban("   ");
         existingWithIban.setBiography("Keep existing");
+<<<<<<< HEAD
         ProviderProfile savedBlankIban = service.onboardTherapist(Map.of(
                 "cvrNumber", "55667788",
                 "userUuid", thUuid.toString()
+=======
+        ProviderProfile savedBlankIban = service.onboardTherapist(new TherapistOnboardingRequestDto(
+                thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, null, null
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         ), null);
         Assertions.assertEquals("DK00ORG00001234", savedBlankIban.getIban());
         Assertions.assertEquals("Keep existing", savedBlankIban.getBiography());
     }
+<<<<<<< HEAD
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 }

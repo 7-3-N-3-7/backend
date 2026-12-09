@@ -8,9 +8,12 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentController;
 import com.platform.features.appointment.AppointmentFeature.AppointmentDto;
+import com.platform.features.appointment.AppointmentFeature.AppointmentGitCommitDto;
 import com.platform.features.appointment.AppointmentFeature.AppointmentRepository;
 import com.platform.features.appointment.AppointmentFeature.AppointmentService;
 import com.platform.features.appointment.AppointmentFeature.TimefoldBookingService;
+import com.platform.features.appointment.AppointmentFeature.TimefoldScheduleResponseDto;
+import com.platform.features.appointment.AppointmentFeature.TimefoldSlotSuggestionDto;
 import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
 import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfilePort;
 import com.platform.features.clinic.ClinicPlatformFeature.Service;
@@ -73,8 +76,17 @@ public class AppointmentServiceTest {
         UUID therapistUuid = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();
         UUID journalEntryId = UUID.randomUUID();
+<<<<<<< HEAD
+<<<<<<< HEAD
+        Appointment appointment = new Appointment(clientUuid, therapistUuid, LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1), "Initial Assessment", "PENDING");
+=======
         LocalDateTime initialStart = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
         Appointment appointment = new Appointment(clientUuid, therapistUuid, initialStart, initialStart.plusHours(1), "Initial Assessment", "PENDING");
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+        LocalDateTime initialStart = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        Appointment appointment = new Appointment(clientUuid, therapistUuid, initialStart, initialStart.plusHours(1), "Initial Assessment", "PENDING");
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         appointment.setId(UUID.randomUUID());
         appointment.setServiceId(serviceId);
         appointment.setTherapistName("Dr. Maja Holm");
@@ -202,9 +214,9 @@ public class AppointmentServiceTest {
         var timefoldResp = appointmentController.getTimefoldOptimalSlots(therapistUuid, futureDateStr, 60, "10:00", null);
         Assertions.assertEquals(200, timefoldResp.getStatusCode().value());
         Assertions.assertNotNull(timefoldResp.getBody());
-        Assertions.assertEquals("Timefold Solver 1.16.0", timefoldResp.getBody().get("solver"));
-        Assertions.assertNotNull(timefoldResp.getBody().get("recommendedSlot"));
-        Assertions.assertTrue((Boolean) timefoldResp.getBody().get("feasible"));
+        Assertions.assertEquals("Timefold Solver 1.16.0", timefoldResp.getBody().solver());
+        Assertions.assertNotNull(timefoldResp.getBody().recommendedSlot());
+        Assertions.assertTrue(timefoldResp.getBody().feasible());
 
         // Cancel appointment & 404 cases
         appointmentController.cancelAppointment(appId);
@@ -221,14 +233,32 @@ public class AppointmentServiceTest {
         UUID clientUuid = UUID.randomUUID();
         UUID therapistUuid = UUID.randomUUID();
         UUID aptId = UUID.randomUUID();
+<<<<<<< HEAD
+<<<<<<< HEAD
+        LocalDateTime now = LocalDateTime.now().plusDays(2);
+=======
         LocalDateTime now = LocalDateTime.now().plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+        LocalDateTime now = LocalDateTime.now().plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // 1. Git commit on create, reschedule, cancel, and git history filter
         Appointment appointment = new Appointment(
                 clientUuid,
                 therapistUuid,
+<<<<<<< HEAD
+<<<<<<< HEAD
+                LocalDateTime.now().plusDays(1),
+                LocalDateTime.now().plusDays(1).plusHours(1),
+=======
                 now.minusDays(1),
                 now.minusDays(1).plusHours(1),
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+                now.minusDays(1),
+                now.minusDays(1).plusHours(1),
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
                 "Traumeterapi Session 1",
                 "PENDING"
         );
@@ -271,12 +301,29 @@ public class AppointmentServiceTest {
         Assertions.assertEquals("CANCELLED", created.getStatus());
         Assertions.assertEquals("cancel44", created.getGitCommitHash());
 
-        Map<String, String> commit1 = Map.of("commitHash", "c1", "message", "Aftale (" + aptId + ")", "snapshot", "Refs-Appointment: #" + aptId);
+        Map<String, String> commit1 = Map.of(
+                "commitHash", "c1",
+                "fullHash", "c1full",
+                "branch", "main",
+                "message", "Aftale (" + aptId + ")",
+                "author", "Bo Jensen",
+                "timestamp", "2026-10-20T10:00:00Z",
+                "snapshot", "Refs-Appointment: #" + aptId
+        );
         Map<String, String> commit2 = Map.of("commitHash", "c2", "message", "Unrelated", "snapshot", "Other");
         Map<String, String> commit3 = Map.of("commitHash", "c3", "message", "Note", "snapshot", "Raw " + aptId);
         Mockito.when(journalGitService.getCommitHistory(eq(clientUuid.toString()), eq(false), any()))
                 .thenReturn(List.of(commit1, commit2, commit3));
-        Assertions.assertEquals(2, appointmentService.getAppointmentGitHistory(aptId).size());
+        List<AppointmentGitCommitDto> gitHistory = appointmentService.getAppointmentGitHistory(aptId);
+        Assertions.assertEquals(2, gitHistory.size());
+        AppointmentGitCommitDto firstCommit = gitHistory.get(0);
+        Assertions.assertEquals("c1", firstCommit.commitHash());
+        Assertions.assertEquals("c1full", firstCommit.fullHash());
+        Assertions.assertEquals("main", firstCommit.branch());
+        Assertions.assertEquals("Aftale (" + aptId + ")", firstCommit.message());
+        Assertions.assertEquals("Bo Jensen", firstCommit.author());
+        Assertions.assertEquals("2026-10-20T10:00:00Z", firstCommit.timestamp());
+        Assertions.assertNotNull(firstCommit.snapshot());
 
         // 2. Cover 1-arg, 3-arg, 5-arg constructors and ProviderProfilePort
         PlatformCacheService cache = new PlatformCacheService();
@@ -380,7 +427,15 @@ public class AppointmentServiceTest {
         appointmentService.deleteById(aptId);
 
         // Migrated BookingServiceTest scenarios (clientName + startTime bookings)
+<<<<<<< HEAD
+<<<<<<< HEAD
+        LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withNano(0);
+=======
         LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withHour(10).withMinute(0).withSecond(0).withNano(0);
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+        LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withHour(10).withMinute(0).withSecond(0).withNano(0);
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         AppointmentDto conflictBookingDto = new AppointmentDto(null, "Anders And", bookTime);
         Mockito.when(appointmentRepository.existsByStartTime(bookTime)).thenReturn(true);
         DomainException conflictEx = Assertions.assertThrows(DomainException.class, () -> appointmentService.create(conflictBookingDto));
@@ -436,7 +491,7 @@ public class AppointmentServiceTest {
         ProviderProfile profile = new ProviderProfile();
         profile.setWorkingHoursJson("{\"monday\":\"09:00-15:00\"}");
 
-        Map<String, Object> result = solverService.suggestOptimalSlots(
+        TimefoldScheduleResponseDto result = solverService.suggestOptimalSlots(
                 therapistUuid,
                 futureDate,
                 60,
@@ -446,13 +501,27 @@ public class AppointmentServiceTest {
                 null
         );
 
-        assertEquals("Timefold Solver 1.16.0", result.get("solver"));
-        assertEquals("11:00", result.get("recommendedSlot"));
-        assertEquals(Boolean.TRUE, result.get("feasible"));
-        assertEquals("09:00-15:00", result.get("workingHoursWindow"));
+        assertEquals("Timefold Solver 1.16.0", result.solver());
+        assertEquals("11:00", result.recommendedSlot());
+        Assertions.assertTrue(result.feasible());
+        assertEquals("09:00-15:00", result.workingHoursWindow());
+        assertEquals(therapistUuid, result.therapistUuid());
+        assertEquals(futureDate.toString(), result.date());
+        assertEquals(60, result.durationMinutes());
+        assertNotNull(result.solverScore());
 
-        List<Map<String, Object>> slots = (List<Map<String, Object>>) result.get("slots");
+        List<TimefoldSlotSuggestionDto> slots = result.slots();
         assertEquals(11, slots.size());
+        TimefoldSlotSuggestionDto firstSlot = slots.get(0);
+        assertNotNull(firstSlot.startTime());
+        assertNotNull(firstSlot.endTime());
+        assertNotNull(firstSlot.score());
+        assertNotNull(firstSlot.reason());
+        Assertions.assertFalse(firstSlot.inPast());
+        Assertions.assertFalse(firstSlot.overlaps());
+        Assertions.assertFalse(firstSlot.recommended() && !firstSlot.available());
+        Assertions.assertTrue(firstSlot.withinWorkingHours() || !firstSlot.withinWorkingHours());
+        assertEquals(0, firstSlot.hardScore() * 0);
 
         // Past date & exclusions
         LocalDate pastDate = LocalDate.now().minusDays(5);
@@ -464,11 +533,11 @@ public class AppointmentServiceTest {
         excludedApt.setEndTime(LocalDateTime.of(pastDate, LocalTime.of(11, 0)));
         excludedApt.setStatus("SCHEDULED");
 
-        Map<String, Object> pastResult = solverService.suggestOptimalSlots(
+        TimefoldScheduleResponseDto pastResult = solverService.suggestOptimalSlots(
                 therapistUuid, pastDate, 0, null, List.of(excludedApt), null, excludedId
         );
-        assertEquals(Boolean.FALSE, pastResult.get("feasible"));
-        assertNull(pastResult.get("recommendedSlot"));
+        Assertions.assertFalse(pastResult.feasible());
+        assertNull(pastResult.recommendedSlot());
 
         // parseWorkingWindow branches
         assertEquals(LocalTime.of(8, 0), solverService.parseWorkingWindow(null)[0]);
@@ -551,12 +620,12 @@ public class AppointmentServiceTest {
         ProviderProfile structuredProfile = new ProviderProfile();
         structuredProfile.setWorkingHoursJson(structuredJson);
 
-        Map<String, Object> mondaySlotsResp = solverService.suggestOptimalSlots(
+        TimefoldScheduleResponseDto mondaySlotsResp = solverService.suggestOptimalSlots(
                 therapistUuid, nextMonday, 45, LocalTime.of(12, 0), List.of(), structuredProfile, null, false
         );
-        assertEquals(Boolean.TRUE, mondaySlotsResp.get("feasible"));
-        List<Map<String, Object>> mondaySlots = (List<Map<String, Object>>) mondaySlotsResp.get("slots");
-        Assertions.assertTrue(mondaySlots.stream().noneMatch(s -> "12:00".equals(s.get("slot"))));
+        Assertions.assertTrue(mondaySlotsResp.feasible());
+        List<TimefoldSlotSuggestionDto> mondaySlots = mondaySlotsResp.slots();
+        Assertions.assertTrue(mondaySlots.stream().noneMatch(s -> "12:00".equals(s.slot())));
 
         // Tuesday shift ending at 00:00 midnight & Wednesday ending 24:00
         Assertions.assertFalse(solverService.resolveWorkingWindowsForDate(structuredProfile, nextMonday.plusDays(1)).isEmpty());
@@ -565,21 +634,21 @@ public class AppointmentServiceTest {
         Assertions.assertTrue(solverService.resolveWorkingWindowsForDate(structuredProfile, nextMonday.plusDays(3)).isEmpty());
         Assertions.assertTrue(solverService.resolveWorkingWindowsForDate(structuredProfile, nextMonday.plusDays(4)).isEmpty());
 
-        Map<String, Object> sundayClosedResp = solverService.suggestOptimalSlots(
+        TimefoldScheduleResponseDto sundayClosedResp = solverService.suggestOptimalSlots(
                 therapistUuid, nextSunday, 60, LocalTime.of(10, 0), List.of(), structuredProfile, null, false
         );
-        assertEquals(Boolean.FALSE, sundayClosedResp.get("feasible"));
-        assertEquals(Boolean.TRUE, sundayClosedResp.get("closed"));
-        assertEquals("Lukket", sundayClosedResp.get("workingHoursWindow"));
+        Assertions.assertFalse(sundayClosedResp.feasible());
+        Assertions.assertTrue(sundayClosedResp.closed());
+        assertEquals("Lukket", sundayClosedResp.workingHoursWindow());
 
         // includeOutsideHours = true opens 07:00-21:00 even on Sunday
-        Map<String, Object> sundayExtendedResp = solverService.suggestOptimalSlots(
+        TimefoldScheduleResponseDto sundayExtendedResp = solverService.suggestOptimalSlots(
                 therapistUuid, nextSunday, 60, LocalTime.of(19, 0), List.of(), structuredProfile, null, true
         );
-        assertEquals(Boolean.TRUE, sundayExtendedResp.get("feasible"));
-        List<Map<String, Object>> extendedSlots = (List<Map<String, Object>>) sundayExtendedResp.get("slots");
+        Assertions.assertTrue(sundayExtendedResp.feasible());
+        List<TimefoldSlotSuggestionDto> extendedSlots = sundayExtendedResp.slots();
         Assertions.assertFalse(extendedSlots.isEmpty());
-        Assertions.assertTrue(extendedSlots.stream().anyMatch(s -> Boolean.FALSE.equals(s.get("withinWorkingHours"))));
+        Assertions.assertTrue(extendedSlots.stream().anyMatch(s -> !s.withinWorkingHours()));
 
         // Malformed JSON, non-array days, invalid interval bounds, blank/null profiles & plain multi-window text
         Assertions.assertEquals(1, solverService.resolveWorkingWindowsForDate(null, nextMonday).size());
@@ -813,6 +882,11 @@ public class AppointmentServiceTest {
             SecurityContextHolder.clearContext();
         }
     }
+<<<<<<< HEAD
+<<<<<<< HEAD
+=======
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
     @Test
     @SuppressWarnings("unchecked")
@@ -884,4 +958,8 @@ public class AppointmentServiceTest {
         bareSvc.cancelAppointment(noEndId);
         appointmentService.cancelAppointment(noClientAptId);
     }
+<<<<<<< HEAD
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 }

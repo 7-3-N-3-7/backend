@@ -4,6 +4,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
@@ -31,6 +33,16 @@ import java.util.stream.Collectors;
 @EnableWebSecurity
 public class SecurityConfig implements org.springframework.web.servlet.config.annotation.WebMvcConfigurer {
 
+    @Value("${app.openapi.public-enabled:true}")
+    private boolean openapiPublicEnabled = true;
+
+    @Autowired
+    public SecurityConfig() {}
+
+    public SecurityConfig(boolean openapiPublicEnabled) {
+        this.openapiPublicEnabled = openapiPublicEnabled;
+    }
+
     @Override
     public void addResourceHandlers(org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry registry) {
         registry.addResourceHandler("/backend-coverage/**")
@@ -51,11 +63,14 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
             .csrf(csrf -> csrf.disable())
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/v1/public/**", "/actuator/health", "/backend-coverage/**", "/backend-cucumber/**").permitAll()
-                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/i18n", "/api/v1/i18n/**").permitAll()
-                .anyRequest().authenticated()
-            )
+            .authorizeHttpRequests(auth -> {
+                auth.requestMatchers("/api/v1/public/**", "/actuator/health", "/backend-coverage/**", "/backend-cucumber/**").permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/v1/i18n", "/api/v1/i18n/**").permitAll();
+                if (openapiPublicEnabled) {
+                    auth.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll();
+                }
+                auth.anyRequest().authenticated();
+            })
             .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> 
                 jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())
             ))

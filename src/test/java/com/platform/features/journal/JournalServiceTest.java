@@ -6,17 +6,22 @@ import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
 import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
 import com.platform.features.clinic.ClinicPlatformFeature.HandshakePort;
+import com.platform.features.journal.JournalFeature.ClientJournalBundleDto;
+import com.platform.features.journal.JournalFeature.CreateTherapistNoteRequestDto;
+import com.platform.features.journal.JournalFeature.GitCommitDto;
 import com.platform.features.journal.JournalFeature.JournalController;
 import com.platform.features.journal.JournalFeature.JournalEntry;
 import com.platform.features.journal.JournalFeature.JournalEntryDto;
 import com.platform.features.journal.JournalFeature.JournalEntryRepository;
 import com.platform.features.journal.JournalFeature.JournalGitService;
 import com.platform.features.journal.JournalFeature.JournalService;
+import com.platform.features.journal.JournalFeature.JournalSharingUpdateRequestDto;
 import com.platform.features.journal.JournalFeature.TherapistClinicalNote;
 import com.platform.features.journal.JournalFeature.TherapistClinicalNoteDto;
 import com.platform.features.journal.JournalFeature.TherapistClinicalNoteRepository;
 import com.platform.features.journal.JournalFeature.TherapistNote;
 import com.platform.features.journal.JournalFeature.TherapistNoteDto;
+import com.platform.features.journal.JournalFeature.TimelineEntryDto;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
@@ -83,9 +88,11 @@ public class JournalServiceTest {
                 "main"
         );
 
-        ResponseEntity<JournalEntry> savedEntry = journalController.createJournalEntry(dto, clientAuth);
+        JournalEntry savedEntity = journalService.createJournalEntry(dto, clientAuth);
+        Assertions.assertNotNull(savedEntity.getGitCommitHash());
+        ResponseEntity<JournalEntryDto> savedEntry = journalController.createJournalEntry(dto, clientAuth);
         Assertions.assertEquals(HttpStatus.OK, savedEntry.getStatusCode());
-        Assertions.assertNotNull(savedEntry.getBody().getGitCommitHash());
+        Assertions.assertNotNull(savedEntry.getBody().gitCommitHash());
 
         // Test @PostMapping create(JournalEntryDto) using SecurityContextHolder
         SecurityContextHolder.getContext().setAuthentication(clientAuth);
@@ -105,21 +112,31 @@ public class JournalServiceTest {
         Authentication therapistAuth = Mockito.mock(Authentication.class);
         Mockito.when(therapistAuth.getPrincipal()).thenReturn(therapistJwt);
 
-        Map<String, Object> notePayload = new HashMap<>();
-        notePayload.put("clientUuid", clientUuid.toString());
-        notePayload.put("therapistNote", "Patient viser god fremgang i eksponeringsterapi.");
-        notePayload.put("therapistName", "Dr. Maja Holm");
-        notePayload.put("organisationName", "Nordic Mind Clinic");
+        CreateTherapistNoteRequestDto notePayload = new CreateTherapistNoteRequestDto(
+                clientUuid.toString(),
+                "Patient viser god fremgang i eksponeringsterapi.",
+                null,
+                "Dr. Maja Holm",
+                "Nordic Mind Clinic",
+                null
+        );
 
-        ResponseEntity<?> noteResp = journalController.createTherapistNote(notePayload, therapistAuth);
+        ResponseEntity<TherapistClinicalNoteDto> noteResp = journalController.createTherapistNote(notePayload, therapistAuth);
         Assertions.assertEquals(HttpStatus.OK, noteResp.getStatusCode());
+        Assertions.assertNotNull(noteResp.getBody());
 
         // Verify commit history for Therapist vs Client (Client view strips INTERNAL_MEDICAL_NOTES)
-        List<Map<String, String>> therapistHistory = journalController.getJournalCommitHistory(clientUuid, therapistAuth).getBody();
-        List<Map<String, String>> clientHistory = journalController.getJournalCommitHistory(clientUuid, clientAuth).getBody();
+        List<GitCommitDto> therapistHistory = journalController.getJournalCommitHistory(clientUuid, therapistAuth).getBody();
+        List<GitCommitDto> clientHistory = journalController.getJournalCommitHistory(clientUuid, clientAuth).getBody();
         Assertions.assertFalse(therapistHistory.isEmpty());
-        Assertions.assertTrue(therapistHistory.get(0).get("snapshot").contains("INTERNAL_MEDICAL_NOTES"));
-        Assertions.assertFalse(clientHistory.get(0).get("snapshot").contains("INTERNAL_MEDICAL_NOTES"));
+        Assertions.assertTrue(therapistHistory.get(0).snapshot().contains("INTERNAL_MEDICAL_NOTES"));
+        Assertions.assertNotNull(therapistHistory.get(0).commitHash());
+        Assertions.assertNotNull(therapistHistory.get(0).fullHash());
+        Assertions.assertNotNull(therapistHistory.get(0).branch());
+        Assertions.assertNotNull(therapistHistory.get(0).message());
+        Assertions.assertNotNull(therapistHistory.get(0).author());
+        Assertions.assertNotNull(therapistHistory.get(0).timestamp());
+        Assertions.assertFalse(clientHistory.get(0).snapshot().contains("INTERNAL_MEDICAL_NOTES"));
 
         // Verify bundle endpoint and TherapistClinicalNote model accessors
         TherapistClinicalNote noteModel = new TherapistClinicalNote();
@@ -147,17 +164,17 @@ public class JournalServiceTest {
         JournalEntry privateEntry = new JournalEntry("Privat", "Kun til mig", 6, LocalDateTime.now(), clientUuid);
         privateEntry.setSharedWithTherapists(false);
         Mockito.when(entryRepo.findByClientUuidOrderByTimestampDesc(clientUuid))
-                .thenReturn(List.of(savedEntry.getBody(), privateEntry));
+                .thenReturn(List.of(savedEntity, privateEntry));
         Mockito.when(noteRepo.findByClientUuidOrderByCreatedAtDesc(clientUuid))
                 .thenReturn(List.of(noteModel));
 
-        Map<String, Object> therapistBundle = journalController.getClientJournalBundle(clientUuid, therapistAuth).getBody();
-        List<?> visibleToTherapist = (List<?>) therapistBundle.get("entries");
-        Assertions.assertEquals(1, visibleToTherapist.size());
+        ClientJournalBundleDto therapistBundle = journalController.getClientJournalBundle(clientUuid, therapistAuth).getBody();
+        Assertions.assertEquals(clientUuid, therapistBundle.clientUuid());
+        Assertions.assertEquals(1, therapistBundle.entries().size());
+        Assertions.assertEquals(1, therapistBundle.clinicalNotes().size());
 
-        Map<String, Object> clientBundle = journalController.getClientJournalBundle(clientUuid, clientAuth).getBody();
-        List<?> visibleToClient = (List<?>) clientBundle.get("entries");
-        Assertions.assertEquals(2, visibleToClient.size());
+        ClientJournalBundleDto clientBundle = journalController.getClientJournalBundle(clientUuid, clientAuth).getBody();
+        Assertions.assertEquals(2, clientBundle.entries().size());
 
         // Re-init on existing repo and read
         gitService.init();
@@ -203,7 +220,7 @@ public class JournalServiceTest {
                 .build();
         Authentication nonUuidAuth = Mockito.mock(Authentication.class);
         Mockito.when(nonUuidAuth.getPrincipal()).thenReturn(nonUuidSubJwt);
-        ResponseEntity<?> noteWithDefaultUuid = journalController.createTherapistNote(notePayload, nonUuidAuth);
+        ResponseEntity<TherapistClinicalNoteDto> noteWithDefaultUuid = journalController.createTherapistNote(notePayload, nonUuidAuth);
         Assertions.assertEquals(HttpStatus.OK, noteWithDefaultUuid.getStatusCode());
 
         Jwt nonUuidClientJwt = Jwt.withTokenValue("non-uuid-client")
@@ -220,37 +237,42 @@ public class JournalServiceTest {
         UUID specificTherapistUuid = UUID.randomUUID();
         UUID otherTherapistUuid = UUID.randomUUID();
         UUID entryId = UUID.randomUUID();
-        savedEntry.getBody().setId(entryId);
-        savedEntry.getBody().setSharedTherapistUuids(List.of(specificTherapistUuid));
+        savedEntity.setId(entryId);
+        savedEntity.setSharedTherapistUuids(List.of(specificTherapistUuid));
 
-        Assertions.assertTrue(savedEntry.getBody().isVisibleToTherapist(specificTherapistUuid));
-        Assertions.assertFalse(savedEntry.getBody().isVisibleToTherapist(otherTherapistUuid));
+        Assertions.assertTrue(savedEntity.isVisibleToTherapist(specificTherapistUuid));
+        Assertions.assertFalse(savedEntity.isVisibleToTherapist(otherTherapistUuid));
         Assertions.assertFalse(privateEntry.isVisibleToTherapist(specificTherapistUuid));
 
-        Mockito.when(entryRepo.findById(entryId)).thenReturn(Optional.of(savedEntry.getBody()));
-        ResponseEntity<JournalEntry> updatedSharing = journalController.updateJournalEntrySharing(
+        Mockito.when(entryRepo.findById(entryId)).thenReturn(Optional.of(savedEntity));
+        List<String> sharedList = new ArrayList<>();
+        sharedList.add(specificTherapistUuid.toString());
+        sharedList.add("invalid-uuid");
+        sharedList.add(null);
+        sharedList.add("  ");
+        ResponseEntity<JournalEntryDto> updatedSharing = journalController.updateJournalEntrySharing(
                 entryId,
-                Map.of("sharedWithTherapists", true, "sharedTherapistUuids", List.of(specificTherapistUuid.toString(), "invalid-uuid")),
+                new JournalSharingUpdateRequestDto(true, sharedList, null),
                 clientAuth
         );
         Assertions.assertEquals(HttpStatus.OK, updatedSharing.getStatusCode());
-        Assertions.assertEquals(List.of(specificTherapistUuid), updatedSharing.getBody().getSharedTherapistUuids());
+        Assertions.assertEquals(List.of(specificTherapistUuid), updatedSharing.getBody().sharedTherapistUuids());
 
         // Make private via PATCH
-        ResponseEntity<JournalEntry> madePrivate = journalController.updateJournalEntrySharing(
+        ResponseEntity<JournalEntryDto> madePrivate = journalController.updateJournalEntrySharing(
                 entryId,
-                Map.of("sharedWithTherapists", false, "sharedTherapistUuids", "none"),
+                new JournalSharingUpdateRequestDto(false, List.of(), null),
                 clientAuth
         );
-        Assertions.assertFalse(madePrivate.getBody().getSharedWithTherapists());
-        Assertions.assertTrue(madePrivate.getBody().getSharedTherapistUuids().isEmpty());
+        Assertions.assertFalse(madePrivate.getBody().sharedWithTherapists());
+        Assertions.assertTrue(madePrivate.getBody().sharedTherapistUuids().isEmpty());
 
         // Restore shared for bundle test
-        savedEntry.getBody().setSharedWithTherapists(true);
-        savedEntry.getBody().setSharedTherapistUuids(List.of());
+        savedEntity.setSharedWithTherapists(true);
+        savedEntity.setSharedTherapistUuids(List.of());
         Assertions.assertThrows(
                 DomainException.class,
-                () -> journalController.updateJournalEntrySharing(UUID.randomUUID(), Map.of("sharedWithTherapists", false), clientAuth)
+                () -> journalController.updateJournalEntrySharing(UUID.randomUUID(), new JournalSharingUpdateRequestDto(false, null, null), clientAuth)
         );
 
         // Test JournalService 1-arg constructor and JournalController with null auth, 401/403 on createTherapistNote, blank payload, and timeline
@@ -272,9 +294,12 @@ public class JournalServiceTest {
         Assertions.assertEquals(HttpStatus.OK, twoArgJc.createJournalEntry(dtoWithSharedUuids, nonUuidClientAuth).getStatusCode());
         Assertions.assertThrows(DomainException.class, () -> twoArgJc.createTherapistNote(notePayload, null));
         Assertions.assertThrows(DomainException.class, () -> twoArgJc.createTherapistNote(notePayload, clientAuth));
-        Assertions.assertEquals(HttpStatus.OK, twoArgJc.createTherapistNote(Map.of(), therapistAuth).getStatusCode());
+        Assertions.assertEquals(HttpStatus.OK, twoArgJc.createTherapistNote(new CreateTherapistNoteRequestDto(null, null, null, null, null, null), therapistAuth).getStatusCode());
         Assertions.assertEquals(HttpStatus.OK, twoArgJc.createTherapistNote(notePayload, therapistAuth).getStatusCode());
-        Assertions.assertEquals(HttpStatus.OK, twoArgJc.getClientTimeline(clientUuid, therapistAuth).getStatusCode());
+        List<TimelineEntryDto> timeline = twoArgJc.getClientTimeline(clientUuid, therapistAuth).getBody();
+        Assertions.assertNotNull(timeline);
+        Assertions.assertEquals(clientUuid.toString(), timeline.get(0).id());
+        Assertions.assertNotNull(timeline.get(0).content());
         Assertions.assertEquals(HttpStatus.OK, twoArgJc.getClientJournalBundle(clientUuid, null).getStatusCode());
 
         // Timeline error branch (500) when gitService is null
@@ -548,10 +573,14 @@ public class JournalServiceTest {
         Authentication tAuth = Mockito.mock(Authentication.class);
         Mockito.when(tAuth.getPrincipal()).thenReturn(tJwt);
 
-        Map<String, Object> noteWithApt = new HashMap<>();
-        noteWithApt.put("clientUuid", clientUuid.toString());
-        noteWithApt.put("therapistNote", "Klinisk opfølgning");
-        noteWithApt.put("appointmentId", aptId.toString());
+        CreateTherapistNoteRequestDto noteWithApt = new CreateTherapistNoteRequestDto(
+                clientUuid.toString(),
+                "Klinisk opfølgning",
+                null,
+                null,
+                null,
+                aptId.toString()
+        );
         fullCtrl.createTherapistNote(noteWithApt, tAuth);
 
         ClientTherapistHandshake hs = new ClientTherapistHandshake(clientUuid, "Anders", therapistUuid, "Dr. Jensen", "Psykologhuset", "ACTIVE");
@@ -567,12 +596,16 @@ public class JournalServiceTest {
         JournalEntry futureEntry = new JournalEntry("Fremtid", "Indhold", 8, LocalDateTime.now().plusDays(10), clientUuid);
         Mockito.when(mockJeRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(inRangeEntry, oldEntry, futureEntry));
 
-        Map<String, Object> filteredBundle = fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody();
-        Assertions.assertEquals(1, ((List<?>) filteredBundle.get("entries")).size());
+        ClientJournalBundleDto filteredBundle = fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody();
+        Assertions.assertEquals(1, filteredBundle.entries().size());
+        Assertions.assertNotNull(filteredBundle.allowedBranches());
+        Assertions.assertNotNull(filteredBundle.customRestrictions());
+        Assertions.assertNotNull(filteredBundle.branchRestrictions());
+        Assertions.assertEquals(Boolean.TRUE, filteredBundle.historyFilterActive());
         Assertions.assertFalse(fullCtrl.getJournalCommitHistory(clientUuid, therapistUuid, tAuth).getBody().isEmpty());
 
         hs.setStatus("REVOKED");
-        Assertions.assertTrue(((List<?>) fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody().get("entries")).isEmpty());
+        Assertions.assertTrue(fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody().entries().isEmpty());
         Assertions.assertTrue(fullCtrl.getJournalCommitHistory(clientUuid, therapistUuid, tAuth).getBody().isEmpty());
 
         // Failing git and edge cases in JournalService
@@ -590,31 +623,25 @@ public class JournalServiceTest {
         JournalEntry entryNoClient = new JournalEntry();
         UUID entryNoClientId = UUID.randomUUID();
         Mockito.when(mockJeRepo.findById(entryNoClientId)).thenReturn(Optional.of(entryNoClient));
-        Map<String, Object> sharingPayload = new HashMap<>();
-        sharingPayload.put("sharedWithTherapists", null);
-        List<Object> listWithNullAndBlank = new ArrayList<>();
-        listWithNullAndBlank.add(null);
-        listWithNullAndBlank.add("   ");
-        sharingPayload.put("sharedTherapistUuids", listWithNullAndBlank);
-        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, sharingPayload);
-        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, Map.of());
-        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, Map.of("gitBranch", "branch-custom"));
-        Map<String, Object> nullBranchMap = new HashMap<>();
-        nullBranchMap.put("gitBranch", null);
-        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, nullBranchMap);
+        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, null);
+        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, new JournalSharingUpdateRequestDto(null, List.of(), null));
+        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, new JournalSharingUpdateRequestDto(null, null, "branch-custom"));
+        jsWithFailingGit.updateJournalEntrySharing(entryNoClientId, new JournalSharingUpdateRequestDto(null, null, null));
 
-        Assertions.assertNull(jsWithFailingGit.createTherapistNote(Map.of("clientUuid", "", "therapistNote", "note"), tAuth));
-        Assertions.assertNull(jsWithFailingGit.createTherapistNote(Map.of("clientUuid", clientUuid.toString(), "therapistNote", "   ", "appointmentId", "  "), tAuth));
-        Assertions.assertNotNull(jsWithFailingGit.createTherapistNote(Map.of("clientUuid", clientUuid.toString(), "therapistNote", "note", "appointmentId", "bad-uuid"), tAuth));
+        Assertions.assertNull(jsWithFailingGit.createTherapistNote(null, tAuth));
+        Assertions.assertNull(jsWithFailingGit.createTherapistNote(new CreateTherapistNoteRequestDto("", "note", null, null, null, null), tAuth));
+        Assertions.assertNull(jsWithFailingGit.createTherapistNote(new CreateTherapistNoteRequestDto(clientUuid.toString(), null, null, null, null, "  "), tAuth));
+        Assertions.assertNull(jsWithFailingGit.createTherapistNote(new CreateTherapistNoteRequestDto(clientUuid.toString(), "   ", null, null, null, "  "), tAuth));
+        Assertions.assertNotNull(jsWithFailingGit.createTherapistNote(new CreateTherapistNoteRequestDto(clientUuid.toString(), null, "note via content", null, null, "bad-uuid"), tAuth));
 
         JournalService jsNoNoteRepo = new JournalService(mockJeRepo, null, null, null, null, null);
-        Assertions.assertNull(jsNoNoteRepo.createTherapistNote(Map.of("clientUuid", clientUuid.toString(), "therapistNote", "note Refs-Appointment"), tAuth));
+        Assertions.assertNull(jsNoNoteRepo.createTherapistNote(new CreateTherapistNoteRequestDto(clientUuid.toString(), "note Refs-Appointment", null, null, null, null), tAuth));
 
         TherapistClinicalNoteRepository throwingNoteRepo = Mockito.mock(TherapistClinicalNoteRepository.class);
         Mockito.when(throwingNoteRepo.save(any())).thenThrow(new RuntimeException("DB fail"));
         JournalService jsThrowingNote = new JournalService(mockJeRepo, null, throwingNoteRepo, customCache, null, null);
         Assertions.assertNull(jsThrowingNote.createTherapistNote(
-                Map.of("clientUuid", clientUuid.toString(), "therapistNote", "note", "appointmentId", UUID.randomUUID().toString()),
+                new CreateTherapistNoteRequestDto(clientUuid.toString(), "note", null, null, null, UUID.randomUUID().toString()),
                 tAuth
         ));
 
@@ -622,7 +649,7 @@ public class JournalServiceTest {
         Mockito.when(okNoteRepo.save(any())).thenAnswer(i -> i.getArgument(0));
         JournalService jsNoteNoAptRepo = new JournalService(mockJeRepo, null, okNoteRepo, customCache, null, null);
         Assertions.assertNotNull(jsNoteNoAptRepo.createTherapistNote(
-                Map.of("clientUuid", clientUuid.toString(), "therapistNote", "note Refs-Appointment", "appointmentId", UUID.randomUUID().toString()),
+                new CreateTherapistNoteRequestDto(clientUuid.toString(), "note Refs-Appointment", null, null, null, UUID.randomUUID().toString()),
                 tAuth
         ));
 
@@ -635,16 +662,16 @@ public class JournalServiceTest {
         ClientTherapistHandshake hsStartOnly = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
         hsStartOnly.setHistoryStartDate(LocalDate.now().minusDays(1));
         Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsStartOnly));
-        Map<String, Object> bundleStartOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
-        Assertions.assertNotNull(bundleStartOnly.get("historyStartDate"));
-        Assertions.assertNull(bundleStartOnly.get("historyEndDate"));
+        ClientJournalBundleDto bundleStartOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
+        Assertions.assertNotNull(bundleStartOnly.historyStartDate());
+        Assertions.assertNull(bundleStartOnly.historyEndDate());
 
         ClientTherapistHandshake hsEndOnly = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
         hsEndOnly.setHistoryEndDate(LocalDate.now().plusDays(1));
         Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsEndOnly));
-        Map<String, Object> bundleEndOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
-        Assertions.assertNull(bundleEndOnly.get("historyStartDate"));
-        Assertions.assertNotNull(bundleEndOnly.get("historyEndDate"));
+        ClientJournalBundleDto bundleEndOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
+        Assertions.assertNull(bundleEndOnly.historyStartDate());
+        Assertions.assertNotNull(bundleEndOnly.historyEndDate());
 
         Authentication roleAuth = Mockito.mock(Authentication.class);
         Mockito.doReturn(List.of(new SimpleGrantedAuthority("ROLE_ROLE_THERAPIST"))).when(roleAuth).getAuthorities();
@@ -685,7 +712,7 @@ public class JournalServiceTest {
         Assertions.assertNull(journalService.extractCallerUuid(noSubAuth));
 
         Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.empty());
-        Assertions.assertTrue(((List<?>) jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null).get("entries")).isEmpty());
+        Assertions.assertTrue(jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null).entries().isEmpty());
         Assertions.assertTrue(jsWithFailingGit.getJournalCommitHistory(clientUuid, therapistUuid, null).isEmpty());
 
         JournalService jsWithOkGit = new JournalService(mockJeRepo, okGit, okNoteRepo, customCache, null, null);
@@ -699,8 +726,8 @@ public class JournalServiceTest {
         );
         jsNoAptRepo.createJournalEntry(dtoWithApt, null);
 
-        Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(Map.of(), null));
-        Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(Map.of(), nonJwtAuth));
+        Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(null, null));
+        Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(null, nonJwtAuth));
 
         ClientTherapistHandshake hsBothDates = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
         hsBothDates.setHistoryStartDate(LocalDate.now().minusDays(2));
@@ -740,7 +767,10 @@ public class JournalServiceTest {
 
         okGit.close();
 <<<<<<< HEAD
+<<<<<<< HEAD
 =======
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // Remaining JaCoCo branches:
         // 1. commitJournalEntryWithHash IOException catch block (L593-595)
@@ -805,8 +835,13 @@ public class JournalServiceTest {
 
         // 4. getClientJournalBundle: therapist viewing client with handshakeRepository == null -> activeHandshake == null & sharedWithTherapists = true (L1076)
         JournalService noHsTherapistSvc = new JournalService(mockJeRepo, null, null, customCache, null, null);
+<<<<<<< HEAD
         Map<String, Object> bundleNoHs = noHsTherapistSvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertFalse(((List<?>) bundleNoHs.get("entries")).isEmpty());
+=======
+        ClientJournalBundleDto bundleNoHs = noHsTherapistSvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
+        Assertions.assertFalse(bundleNoHs.entries().isEmpty());
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // 5. getClientJournalBundle: shared entry on a branch disallowed by active handshake is filtered out (L1076 false arm)
         ClientTherapistHandshake mainOnlyHs = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
@@ -819,8 +854,13 @@ public class JournalServiceTest {
         JournalEntryRepository blockedRepo = Mockito.mock(JournalEntryRepository.class);
         Mockito.when(blockedRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(blockedBranchEntry));
         JournalService mainOnlySvc = new JournalService(blockedRepo, null, null, customCache, null, mainOnlyPort);
+<<<<<<< HEAD
         Map<String, Object> blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertTrue(((List<?>) blockedBranchBundle.get("entries")).isEmpty());
 >>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+        ClientJournalBundleDto blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
+        Assertions.assertTrue(blockedBranchBundle.entries().isEmpty());
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
     }
 }

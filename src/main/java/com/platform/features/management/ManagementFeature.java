@@ -6,6 +6,7 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -59,10 +60,10 @@ public final class ManagementFeature {
 
     public record ManagementKpiDto(
             UUID id,
-            String metricName,
-            Double metricValue,
-            String unit,
-            String department
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String metricName,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Double metricValue,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String unit,
+            @Schema(requiredMode = Schema.RequiredMode.REQUIRED) String department
     ) implements HasId {}
 
     // =========================================================================

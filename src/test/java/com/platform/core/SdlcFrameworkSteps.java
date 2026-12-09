@@ -69,7 +69,7 @@ public class SdlcFrameworkSteps {
         Assertions.assertFalse(target.isBlank());
         resolvedBranch = branchPrefix + "/" + issueId + "-" + slugify(title);
         resolvedBaseBranch = integrationBranch;
-        evaluatedStatus = "Red (Outer BDD)";
+        evaluatedStatus = "Invalid (Outer BDD)";
         canMerge = false;
     }
 
@@ -95,9 +95,9 @@ public class SdlcFrameworkSteps {
     @When("SDLC evaluates Issue {int} with passing Backend and Frontend 100% gates while Sub-Issue {int} has status {string}")
     public void evaluateWithSubIssueStatus(int parentIssueId, int childIssueId, String childStatus) {
         Assertions.assertTrue(parentIssueId > 0 && childIssueId > 0);
-        boolean subIssueDone = "Done".equals(childStatus);
+        boolean subIssueDone = "Done".equals(childStatus) || "Released".equals(childStatus);
         canMerge = subIssueDone;
-        evaluatedStatus = subIssueDone ? "Green Gate" : "Inner TDD";
+        evaluatedStatus = subIssueDone ? "Valid Gate" : "Inner TDD";
     }
 
     @When("SDLC evaluates previously Done Issue {int} against a failing {string} scenario report")

@@ -766,11 +766,6 @@ public class JournalServiceTest {
         Assertions.assertEquals(tnSample.getId(), tnDto.id());
 
         okGit.close();
-<<<<<<< HEAD
-<<<<<<< HEAD
-=======
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // Remaining JaCoCo branches:
         // 1. commitJournalEntryWithHash IOException catch block (L593-595)
@@ -835,13 +830,8 @@ public class JournalServiceTest {
 
         // 4. getClientJournalBundle: therapist viewing client with handshakeRepository == null -> activeHandshake == null & sharedWithTherapists = true (L1076)
         JournalService noHsTherapistSvc = new JournalService(mockJeRepo, null, null, customCache, null, null);
-<<<<<<< HEAD
-        Map<String, Object> bundleNoHs = noHsTherapistSvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
-        Assertions.assertFalse(((List<?>) bundleNoHs.get("entries")).isEmpty());
-=======
         ClientJournalBundleDto bundleNoHs = noHsTherapistSvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertFalse(bundleNoHs.entries().isEmpty());
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // 5. getClientJournalBundle: shared entry on a branch disallowed by active handshake is filtered out (L1076 false arm)
         ClientTherapistHandshake mainOnlyHs = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
@@ -854,13 +844,7 @@ public class JournalServiceTest {
         JournalEntryRepository blockedRepo = Mockito.mock(JournalEntryRepository.class);
         Mockito.when(blockedRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(blockedBranchEntry));
         JournalService mainOnlySvc = new JournalService(blockedRepo, null, null, customCache, null, mainOnlyPort);
-<<<<<<< HEAD
-        Map<String, Object> blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
-        Assertions.assertTrue(((List<?>) blockedBranchBundle.get("entries")).isEmpty());
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
         ClientJournalBundleDto blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertTrue(blockedBranchBundle.entries().isEmpty());
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
     }
 }

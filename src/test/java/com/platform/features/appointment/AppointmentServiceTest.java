@@ -76,17 +76,8 @@ public class AppointmentServiceTest {
         UUID therapistUuid = UUID.randomUUID();
         UUID serviceId = UUID.randomUUID();
         UUID journalEntryId = UUID.randomUUID();
-<<<<<<< HEAD
-<<<<<<< HEAD
-        Appointment appointment = new Appointment(clientUuid, therapistUuid, LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1), "Initial Assessment", "PENDING");
-=======
         LocalDateTime initialStart = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
         Appointment appointment = new Appointment(clientUuid, therapistUuid, initialStart, initialStart.plusHours(1), "Initial Assessment", "PENDING");
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-        LocalDateTime initialStart = LocalDateTime.now().plusDays(1).withHour(10).withMinute(0).withSecond(0).withNano(0);
-        Appointment appointment = new Appointment(clientUuid, therapistUuid, initialStart, initialStart.plusHours(1), "Initial Assessment", "PENDING");
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         appointment.setId(UUID.randomUUID());
         appointment.setServiceId(serviceId);
         appointment.setTherapistName("Dr. Maja Holm");
@@ -233,32 +224,14 @@ public class AppointmentServiceTest {
         UUID clientUuid = UUID.randomUUID();
         UUID therapistUuid = UUID.randomUUID();
         UUID aptId = UUID.randomUUID();
-<<<<<<< HEAD
-<<<<<<< HEAD
-        LocalDateTime now = LocalDateTime.now().plusDays(2);
-=======
         LocalDateTime now = LocalDateTime.now().plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-        LocalDateTime now = LocalDateTime.now().plusDays(2).withHour(10).withMinute(0).withSecond(0).withNano(0);
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         // 1. Git commit on create, reschedule, cancel, and git history filter
         Appointment appointment = new Appointment(
                 clientUuid,
                 therapistUuid,
-<<<<<<< HEAD
-<<<<<<< HEAD
-                LocalDateTime.now().plusDays(1),
-                LocalDateTime.now().plusDays(1).plusHours(1),
-=======
                 now.minusDays(1),
                 now.minusDays(1).plusHours(1),
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-                now.minusDays(1),
-                now.minusDays(1).plusHours(1),
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
                 "Traumeterapi Session 1",
                 "PENDING"
         );
@@ -427,15 +400,7 @@ public class AppointmentServiceTest {
         appointmentService.deleteById(aptId);
 
         // Migrated BookingServiceTest scenarios (clientName + startTime bookings)
-<<<<<<< HEAD
-<<<<<<< HEAD
-        LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withNano(0);
-=======
         LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withHour(10).withMinute(0).withSecond(0).withNano(0);
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-        LocalDateTime bookTime = LocalDateTime.now().plusDays(7).withHour(10).withMinute(0).withSecond(0).withNano(0);
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         AppointmentDto conflictBookingDto = new AppointmentDto(null, "Anders And", bookTime);
         Mockito.when(appointmentRepository.existsByStartTime(bookTime)).thenReturn(true);
         DomainException conflictEx = Assertions.assertThrows(DomainException.class, () -> appointmentService.create(conflictBookingDto));
@@ -882,11 +847,6 @@ public class AppointmentServiceTest {
             SecurityContextHolder.clearContext();
         }
     }
-<<<<<<< HEAD
-<<<<<<< HEAD
-=======
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
     @Test
     @SuppressWarnings("unchecked")
@@ -958,8 +918,4 @@ public class AppointmentServiceTest {
         bareSvc.cancelAppointment(noEndId);
         appointmentService.cancelAppointment(noClientAptId);
     }
-<<<<<<< HEAD
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 }

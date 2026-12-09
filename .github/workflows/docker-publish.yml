@@ -37,10 +37,6 @@ jobs:
             fi
           done
           echo "ref=$RESOLVED" >> "$GITHUB_OUTPUT"
-<<<<<<< HEAD
-          echo "Resolved control-plane ref: $RESOLVED (requested: $EFFECTIVE_BRANCH)"
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
       - name: Checkout control-plane repository (7-3-N-3-7/api)
         uses: actions/checkout@v4
@@ -50,18 +46,6 @@ jobs:
           path: .control-plane
           token: ${{ secrets.SDLC_PROJECT_TOKEN || github.token }}
 
-<<<<<<< HEAD
-      - name: Ensure SDLC control-plane assets exist
-        env:
-          CROSS_REPO_TOKEN: ${{ secrets.SDLC_PROJECT_TOKEN || github.token }}
-        run: |
-          if [ ! -f .control-plane/sdlc.config.json ]; then
-            git -C .control-plane fetch --depth=1 "https://x-access-token:${CROSS_REPO_TOKEN}@github.com/7-3-N-3-7/api.git" dev
-            git -C .control-plane checkout FETCH_HEAD
-          fi
-
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 

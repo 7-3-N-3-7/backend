@@ -30,15 +30,7 @@ public class SdlcFrameworkSteps {
                 .replaceAll("^-+|-+$", "");
     }
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-    @Given("SDLC configuration loaded from {string} with strict 98% thresholds on JaCoCo and Istanbul")
-=======
     @Given("SDLC configuration loaded from {string} with strict 100% thresholds on JaCoCo and Istanbul")
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-    @Given("SDLC configuration loaded from {string} with strict 100% thresholds on JaCoCo and Istanbul")
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
     public void loadSdlcConfiguration(String configName) throws Exception {
         Path candidate = Files.exists(Path.of("..", configName))
                 ? Path.of("..", configName)
@@ -52,21 +44,6 @@ public class SdlcFrameworkSteps {
         Assertions.assertEquals("feature", branchPrefix);
 
         JsonNode be = configRoot.path("gates").path("targets").path("backend");
-<<<<<<< HEAD
-<<<<<<< HEAD
-        Assertions.assertEquals(0.98, be.path("minLineCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, be.path("minBranchCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, be.path("minInstructionCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, be.path("minComplexityCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, be.path("minMethodCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, be.path("minClassCoverage").asDouble(), 0.0001);
-
-        JsonNode fe = configRoot.path("gates").path("targets").path("frontend");
-        Assertions.assertEquals(0.98, fe.path("minLineCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, fe.path("minStatementCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, fe.path("minFunctionCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(0.98, fe.path("minBranchCoverage").asDouble(), 0.0001);
-=======
         Assertions.assertEquals(1.0, be.path("minLineCoverage").asDouble(), 0.0001);
         Assertions.assertEquals(1.0, be.path("minBranchCoverage").asDouble(), 0.0001);
         Assertions.assertEquals(1.0, be.path("minInstructionCoverage").asDouble(), 0.0001);
@@ -75,24 +52,10 @@ public class SdlcFrameworkSteps {
         Assertions.assertEquals(1.0, be.path("minClassCoverage").asDouble(), 0.0001);
 
         JsonNode fe = configRoot.path("gates").path("targets").path("frontend");
-=======
-        Assertions.assertEquals(1.0, be.path("minLineCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(1.0, be.path("minBranchCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(1.0, be.path("minInstructionCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(1.0, be.path("minComplexityCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(1.0, be.path("minMethodCoverage").asDouble(), 0.0001);
-        Assertions.assertEquals(1.0, be.path("minClassCoverage").asDouble(), 0.0001);
-
-        JsonNode fe = configRoot.path("gates").path("targets").path("frontend");
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
         Assertions.assertEquals(1.0, fe.path("minLineCoverage").asDouble(), 0.0001);
         Assertions.assertEquals(1.0, fe.path("minStatementCoverage").asDouble(), 0.0001);
         Assertions.assertEquals(1.0, fe.path("minFunctionCoverage").asDouble(), 0.0001);
         Assertions.assertEquals(1.0, fe.path("minBranchCoverage").asDouble(), 0.0001);
-<<<<<<< HEAD
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
         Assertions.assertNotNull(
                 getClass().getClassLoader().getResource("features/shared/generic_sdlc_framework.feature"),
@@ -106,15 +69,7 @@ public class SdlcFrameworkSteps {
         Assertions.assertFalse(target.isBlank());
         resolvedBranch = branchPrefix + "/" + issueId + "-" + slugify(title);
         resolvedBaseBranch = integrationBranch;
-<<<<<<< HEAD
         evaluatedStatus = "Invalid (Outer BDD)";
-=======
-<<<<<<< HEAD
-        evaluatedStatus = "Invalid (Outer BDD)";
-=======
-        evaluatedStatus = "Red (Outer BDD)";
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
->>>>>>> 63deae465619e4e6a2e6bedb789246b8c250dfae
         canMerge = false;
     }
 
@@ -137,28 +92,12 @@ public class SdlcFrameworkSteps {
         resolvedBaseBranch = parentBranch;
     }
 
-<<<<<<< HEAD
-<<<<<<< HEAD
-    @When("SDLC evaluates Issue {int} with passing Backend and Frontend 98% gates while Sub-Issue {int} has status {string}")
-=======
     @When("SDLC evaluates Issue {int} with passing Backend and Frontend 100% gates while Sub-Issue {int} has status {string}")
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
-    @When("SDLC evaluates Issue {int} with passing Backend and Frontend 100% gates while Sub-Issue {int} has status {string}")
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
     public void evaluateWithSubIssueStatus(int parentIssueId, int childIssueId, String childStatus) {
         Assertions.assertTrue(parentIssueId > 0 && childIssueId > 0);
         boolean subIssueDone = "Done".equals(childStatus) || "Released".equals(childStatus);
         canMerge = subIssueDone;
-<<<<<<< HEAD
         evaluatedStatus = subIssueDone ? "Valid Gate" : "Inner TDD";
-=======
-<<<<<<< HEAD
-        evaluatedStatus = subIssueDone ? "Valid Gate" : "Inner TDD";
-=======
-        evaluatedStatus = subIssueDone ? "Green Gate" : "Inner TDD";
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
->>>>>>> 63deae465619e4e6a2e6bedb789246b8c250dfae
     }
 
     @When("SDLC evaluates previously Done Issue {int} against a failing {string} scenario report")

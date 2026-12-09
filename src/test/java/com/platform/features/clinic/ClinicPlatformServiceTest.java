@@ -1808,11 +1808,6 @@ public class ClinicPlatformServiceTest {
         List<ProviderProfileDto> visibleProviders = overviewForA.providers();
         Assertions.assertEquals(1, visibleProviders.size());
     }
-<<<<<<< HEAD
-<<<<<<< HEAD
-=======
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
     @Test
     public void testOnboardTherapistBioDaAndIbanBranches() {
@@ -1832,20 +1827,8 @@ public class ClinicPlatformServiceTest {
         existingWithIban.setIban("DK99OWN00005678");
         Mockito.when(providerProfileRepository.findByUserUuid(thUuid)).thenReturn(Optional.of(existingWithIban));
 
-<<<<<<< HEAD
         ProviderProfile savedOwn = service.onboardTherapist(new TherapistOnboardingRequestDto(
                 thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, "Dansk biografi tekst", null
-=======
-<<<<<<< HEAD
-        ProviderProfile savedOwn = service.onboardTherapist(Map.of(
-                "cvrNumber", "55667788",
-                "userUuid", thUuid.toString(),
-                "bioDa", "Dansk biografi tekst"
-=======
-        ProviderProfile savedOwn = service.onboardTherapist(new TherapistOnboardingRequestDto(
-                thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, "Dansk biografi tekst", null
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
->>>>>>> 63deae465619e4e6a2e6bedb789246b8c250dfae
         ), null);
         Assertions.assertEquals("DK99OWN00005678", savedOwn.getIban());
         Assertions.assertEquals("Dansk biografi tekst", savedOwn.getBiography());
@@ -1853,25 +1836,10 @@ public class ClinicPlatformServiceTest {
         // 2. Existing profile with blank whitespace IBAN & neither biography nor bioDa
         existingWithIban.setIban("   ");
         existingWithIban.setBiography("Keep existing");
-<<<<<<< HEAD
         ProviderProfile savedBlankIban = service.onboardTherapist(new TherapistOnboardingRequestDto(
                 thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, null, null
-=======
-<<<<<<< HEAD
-        ProviderProfile savedBlankIban = service.onboardTherapist(Map.of(
-                "cvrNumber", "55667788",
-                "userUuid", thUuid.toString()
-=======
-        ProviderProfile savedBlankIban = service.onboardTherapist(new TherapistOnboardingRequestDto(
-                thUuid.toString(), null, "55667788", null, null, null, null, null, null, null, null, null, null, null
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
->>>>>>> 63deae465619e4e6a2e6bedb789246b8c250dfae
         ), null);
         Assertions.assertEquals("DK00ORG00001234", savedBlankIban.getIban());
         Assertions.assertEquals("Keep existing", savedBlankIban.getBiography());
     }
-<<<<<<< HEAD
->>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
-=======
->>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 }

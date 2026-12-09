@@ -354,6 +354,11 @@ public class I18nServiceTest {
         ResponseEntity<Void> deleted = i18nController.deleteEntry("da::portal.welcome");
         Assertions.assertEquals(204, deleted.getStatusCode().value());
     }
+<<<<<<< HEAD
+<<<<<<< HEAD
+=======
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 
     @Test
     public void testNoArgDictionaryCtorAndNewLocaleBlankMetaBranches() {
@@ -372,4 +377,8 @@ public class I18nServiceTest {
         Assertions.assertEquals("Suomi", namedNew.getDisplayName());
         Assertions.assertEquals("🇫🇮", namedNew.getFlag());
     }
+<<<<<<< HEAD
+>>>>>>> c9ea45ecb9ef19e4432870ea358e9a43b62ae47a
+=======
+>>>>>>> 32f1167ec02847675d27e8d536a2cfaa527d248c
 }

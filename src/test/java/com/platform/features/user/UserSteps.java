@@ -28,7 +28,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -136,9 +135,6 @@ public class UserSteps {
     private UserRepository userRepository;
 
     @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    @Autowired
     private PlatformCacheService cacheService;
 
     @Autowired
@@ -179,7 +175,6 @@ public class UserSteps {
                 .orElseGet(() -> userRepository.save(new UserEntity(
                         null,
                         username,
-                        passwordEncoder.encode("SecurePassword123!"),
                         role.toUpperCase()
                 )));
         UUID uuid = entity.getId();
@@ -243,11 +238,10 @@ public class UserSteps {
         ensureRegisteredUser(username, fullName, email, role);
     }
 
-    @When("registering a new user account with username {string}, full name {string}, email {string}, password {string}, and role {string}")
-    public void registerNewUserAccount(String username, String fullName, String email, String password, String role) {
+    @When("registering a new user account with username {string}, full name {string}, email {string}, and role {string}")
+    public void registerNewUserAccount(String username, String fullName, String email, String role) {
         Map<String, Object> body = Map.of(
                 "username", username,
-                "password", password,
                 "role", role
         );
         Response res = state.authenticatedRequest()

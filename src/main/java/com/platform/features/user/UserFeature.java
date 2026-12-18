@@ -1,6 +1,5 @@
 package com.platform.features.user;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.core.BaseDomainCore.BaseRepository;
 import com.platform.core.BaseDomainCore.BaseService;
@@ -15,21 +14,24 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,10 +48,10 @@ import java.util.UUID;
  *
  * ARKITEKTONISK OVERBLIK (5 TRIN):
  *   1. [Record/DTO: UserDto]
- *      Java 17 `record` med `WRITE_ONLY` adgangskode, så `password` aldrig
- *      serialiseres tilbage i HTTP-svar.
+ *      Java 17 `record` med brugerprofil-metadata (`id`, `username`, `role`) —
+ *      al adgangskodehåndtering delegeres eksklusivt til Keycloak IAM (CWE-256).
  *   2. [Entity: UserEntity]
- *      JPA-entitet i tabellen `app_users`, der implementerer [Interface: Identifiable].
+ *      JPA-entitet i tabellen `app_users` uden password-kolonne, implementerer [Interface: Identifiable].
  *   3. [Repository: UserRepository]
  *      Package-private repository der arver fra [Repository: BaseRepository<UserEntity>].
  *   4. [Service: UserService]
@@ -57,7 +59,7 @@ import java.util.UUID;
  *      og validerer unikke brugernavne samt tilladte roller via #validateBeforeCreate(userDto).
  *   5. [Controller: UserController], [Controller: ProfileController],
  *      [Controller: PublicHealthController] & [Controller: SecureDataController]
- *      Package-private REST-controllere under `/api/users` og `/api/v1/user/profile`.
+ *      Package-private REST-controllere under `/api/users`, `/api/v1/users` og `/api/v1/user/profile`.
  * ============================================================================
  */
 public final class UserFeature {
@@ -72,32 +74,23 @@ public final class UserFeature {
 
     /**
      * [Record/DTO: UserDto]
-     * Ekstern datakontrakt for brugeroprettelse og -visning.
-     * Bemærk `@JsonProperty(access = WRITE_ONLY)` på `password`, som sikrer
-     * Information Hiding ved udgående JSON-serialisering.
+     * Ekstern datakontrakt for brugerprofil-metadata uden adgangskodefelt (Keycloak IAM er SSOT for credentials).
      */
     public record UserDto(
             UUID id,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED)
             @NotBlank(message = "Username is required") String username,
-            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
-            @NotBlank(message = "Password is required") String password,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"CLIENT", "THERAPIST", "ADMIN"})
             @NotBlank(message = "Role is required")
             @Pattern(regexp = ALLOWED_USER_ROLES_REGEX, message = "invalid role") String role
     ) implements HasId {
 
-        public UserDto(String username, String password, String role) {
-            this(null, username, password, role);
-        }
-
-        public UserDto(UUID id, String username, String role) {
-            this(id, username, null, role);
+        public UserDto(String username, String role) {
+            this(null, username, role);
         }
 
         public UUID getId() { return id; }
         public String getUsername() { return username; }
-        public String getPassword() { return password; }
         public String getRole() { return role; }
     }
 
@@ -124,7 +117,7 @@ public final class UserFeature {
 
     /**
      * [Entity: UserEntity]
-     * Persistent brugerentitet i `app_users`-tabellen.
+     * Persistent brugerentitet i `app_users`-tabellen (indeholder udelukkende profil-metadata uden password).
      */
     @Entity(name = "UserEntity")
     @Table(name = "app_users")
@@ -138,17 +131,13 @@ public final class UserFeature {
         private String username;
 
         @Column(nullable = false)
-        private String password;
-
-        @Column(nullable = false)
         private String role;
 
         public UserEntity() {}
 
-        public UserEntity(UUID id, String username, String password, String role) {
+        public UserEntity(UUID id, String username, String role) {
             this.id = id;
             this.username = username;
-            this.password = password;
             this.role = role;
         }
 
@@ -157,9 +146,6 @@ public final class UserFeature {
 
         public String getUsername() { return username; }
         public void setUsername(String username) { this.username = username; }
-
-        public String getPassword() { return password; }
-        public void setPassword(String password) { this.password = password; }
 
         public String getRole() { return role; }
         public void setRole(String role) { this.role = role; }
@@ -201,7 +187,6 @@ public final class UserFeature {
             return new UserDto(
                     userEntity.getId(),
                     userEntity.getUsername(),
-                    userEntity.getPassword(),
                     userEntity.getRole()
             );
         }
@@ -211,7 +196,6 @@ public final class UserFeature {
             return new UserEntity(
                     userDto.id(),
                     userDto.username(),
-                    userDto.password(),
                     userDto.role()
             );
         }
@@ -235,12 +219,11 @@ public final class UserFeature {
         }
 
         /**
-         * #createUser(userDto) — Opretter bruger via #create(userDto) og renser `password` fra returværdien.
+         * #createUser(userDto) — Opretter brugerprofil-metadata via #create(userDto).
          */
         @Transactional
         public UserDto createUser(UserDto userDto) {
-            UserDto createdUser = create(userDto);
-            return new UserDto(createdUser.id(), createdUser.username(), createdUser.role());
+            return create(userDto);
         }
     }
 
@@ -250,7 +233,8 @@ public final class UserFeature {
 
     /**
      * [Controller: UserController]
-     * Standard REST CRUD-controller for `/api/users`.
+     * Standard REST CRUD-controller for `/api/users` og `/api/v1/users`.
+     * `POST` er låst til `ROLE_ADMIN` både i `SecurityConfig` og som defense-in-depth her.
      */
     @RestController
     @RequestMapping({"/api/users", "/api/v1/users"})
@@ -258,6 +242,16 @@ public final class UserFeature {
 
         UserController(UserService userService) {
             super(userService);
+        }
+
+        @Override
+        @PostMapping
+        public ResponseEntity<UserDto> create(@Valid @RequestBody UserDto dto) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            boolean isAdmin = auth != null && auth.getAuthorities() != null && auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_ADMIN".equalsIgnoreCase(a.getAuthority()));
+            ErrorCode.FORBIDDEN.require(isAdmin, "Access Denied: Required role ROLE_ADMIN");
+            return super.create(dto);
         }
     }
 

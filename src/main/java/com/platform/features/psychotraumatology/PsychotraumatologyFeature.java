@@ -6,6 +6,8 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.HandshakePort;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.Column;
@@ -17,8 +19,10 @@ import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
 import jakarta.validation.Valid;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
@@ -31,8 +35,11 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -224,10 +231,20 @@ public final class PsychotraumatologyFeature {
     static class PsychotraumatologyService extends BaseService<PsychotraumatologyTest, PsychotraumatologyTestDto> {
 
         private final PsychotraumatologyTestRepository testRepository;
+        private final HandshakePort handshakeRepository;
 
-        PsychotraumatologyService(PsychotraumatologyTestRepository testRepository) {
+        @Autowired
+        PsychotraumatologyService(
+                PsychotraumatologyTestRepository testRepository,
+                @Autowired(required = false) HandshakePort handshakeRepository
+        ) {
             super(testRepository);
             this.testRepository = testRepository;
+            this.handshakeRepository = handshakeRepository;
+        }
+
+        PsychotraumatologyService(PsychotraumatologyTestRepository testRepository) {
+            this(testRepository, null);
         }
 
         @Override
@@ -269,34 +286,100 @@ public final class PsychotraumatologyFeature {
         }
 
         /**
-         * #submitTest(testDto) — Persisterer en ny traumescreening i `psychotraumatology_tests`.
+         * #submitTest(testDto, authentication) — Persisterer en ny traumescreening i `psychotraumatology_tests`
+         * med Zero-Trust ejerskabs- og handshake-validering.
          */
         @Transactional
-        public PsychotraumatologyTest submitTest(PsychotraumatologyTestDto testDto) {
+        public PsychotraumatologyTest submitTest(PsychotraumatologyTestDto testDto, Authentication authentication) {
+            Jwt jwt = requireJwt(authentication);
+            UUID callerUuid = parseCallerUuid(jwt);
+            ErrorCode.BAD_REQUEST.require(testDto != null, "Assessment payload is required");
+
+            Set<String> roles = extractNormalizedRoles(authentication, jwt);
+            boolean isAdmin = roles.contains("ADMIN");
+            boolean isProvider = isTherapistOrProvider(roles);
+
+            UUID targetClientUuid = testDto.clientUuid();
+            if (!isAdmin && targetClientUuid != null && !callerUuid.equals(targetClientUuid)) {
+                boolean allowed = isProvider && hasActiveHandshake(targetClientUuid, callerUuid, false);
+                ErrorCode.FORBIDDEN.require(
+                        allowed,
+                        "Forbidden: cannot submit PCL-5 assessment for another client without an active handshake"
+                );
+            }
+
             PsychotraumatologyTest testEntity = toEntity(testDto);
             testEntity.setId(null);
+            if (testEntity.getClientUuid() == null) {
+                testEntity.setClientUuid(callerUuid);
+            }
             return testRepository.save(testEntity);
         }
 
         /**
-         * #getTestsByClient(clientUuid, authentication) — Håndhæver Zero-Trust ejerskabskontrol,
-         * så en indlogget klient kun kan hente sine egne testresultater.
+         * #getTestsByClient(clientUuid, authentication) — Håndhæver Zero-Trust ejerskabs- og samtykkekontrol:
+         * tillader ejeren selv, `ADMIN`, samt en `THERAPIST`/`PROVIDER` med et gyldigt `ACTIVE` handshake
+         * uden `NO_PCL5_SCORES`-restriktion.
          */
         public List<PsychotraumatologyTest> getTestsByClient(UUID clientUuid, Authentication authentication) {
-            // Trin 1: Verificer at kaldet indeholder et gyldigt JWT principal
-            if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
-                throw ErrorCode.UNAUTHORIZED.toException("Unauthorized");
-            }
+            Jwt jwt = requireJwt(authentication);
+            UUID callerUuid = parseCallerUuid(jwt);
+            Set<String> roles = extractNormalizedRoles(authentication, jwt);
 
-            // Trin 2: Sammenhold JWT `sub`-claim (`callerUuid`) med den efterspurgte `clientUuid`
-            UUID callerUuid = UUID.fromString(jwt.getSubject());
+            boolean isOwner = callerUuid.equals(clientUuid);
+            boolean isAdmin = roles.contains("ADMIN");
+            boolean isAuthorizedProvider = isTherapistOrProvider(roles)
+                    && hasActiveHandshake(clientUuid, callerUuid, true);
+
             ErrorCode.FORBIDDEN.require(
-                    callerUuid.equals(clientUuid),
+                    isOwner || isAdmin || isAuthorizedProvider,
                     "Forbidden access to other client's records"
             );
 
-            // Trin 3: Returner klientens testresultater fra `testRepository`
             return testRepository.findByClientUuid(clientUuid);
+        }
+
+        private Jwt requireJwt(Authentication authentication) {
+            if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
+                throw ErrorCode.UNAUTHORIZED.toException("Unauthorized");
+            }
+            return jwt;
+        }
+
+        private UUID parseCallerUuid(Jwt jwt) {
+            try {
+                return UUID.fromString(jwt.getSubject());
+            } catch (IllegalArgumentException | NullPointerException e) {
+                throw ErrorCode.UNAUTHORIZED.toException("Invalid authenticated user UUID");
+            }
+        }
+
+        private Set<String> extractNormalizedRoles(Authentication authentication, Jwt jwt) {
+            Set<String> normalized = new LinkedHashSet<>();
+            if (authentication.getAuthorities() != null) {
+                authentication.getAuthorities().forEach(a ->
+                        normalized.add(a.getAuthority().replaceFirst("^(?i)(ROLE_)+", "").toUpperCase())
+                );
+            }
+            Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
+            if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles) {
+                roles.forEach(r -> normalized.add(String.valueOf(r).replaceFirst("^(?i)(ROLE_)+", "").toUpperCase()));
+            }
+            return normalized;
+        }
+
+        private boolean isTherapistOrProvider(Set<String> roles) {
+            return roles.contains("THERAPIST") || roles.contains("PROVIDER");
+        }
+
+        private boolean hasActiveHandshake(UUID clientUuid, UUID therapistUuid, boolean requirePcl5Access) {
+            if (handshakeRepository == null) {
+                return false;
+            }
+            return handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)
+                    .filter(ClientTherapistHandshake::isCurrentlyValid)
+                    .filter(hs -> !requirePcl5Access || !hs.hasCustomRestriction("NO_PCL5_SCORES"))
+                    .isPresent();
         }
     }
 
@@ -322,7 +405,8 @@ public final class PsychotraumatologyFeature {
         @Override
         @PostMapping
         public ResponseEntity<PsychotraumatologyTestDto> create(@Valid @RequestBody PsychotraumatologyTestDto testDto) {
-            PsychotraumatologyTest savedTest = psychotraumatologyService.submitTest(testDto);
+            Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+            PsychotraumatologyTest savedTest = psychotraumatologyService.submitTest(testDto, authentication);
             return ResponseEntity.ok(psychotraumatologyService.toDto(savedTest));
         }
 

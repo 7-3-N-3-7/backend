@@ -4,8 +4,8 @@ import com.platform.config.PlatformCacheService;
 import com.platform.core.BaseDomainCore.DomainException;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakePort;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.HandshakePort;
 import com.platform.features.journal.JournalFeature.ClientJournalBundleDto;
 import com.platform.features.journal.JournalFeature.CreateTherapistNoteRequestDto;
 import com.platform.features.journal.JournalFeature.GitCommitDto;
@@ -846,5 +846,189 @@ public class JournalServiceTest {
         JournalService mainOnlySvc = new JournalService(blockedRepo, null, null, customCache, null, mainOnlyPort);
         ClientJournalBundleDto blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertTrue(blockedBranchBundle.entries().isEmpty());
+    }
+
+    @Test
+    public void testConcurrentGitCommitsAcrossMultipleClientsNoRaceOrCrossStaging() throws Exception {
+        Path tempRepo = Files.createTempDirectory("jgit-concurrency-test");
+        JournalGitService gitService = new JournalGitService();
+        ReflectionTestUtils.setField(gitService, "repoPath", tempRepo.toString());
+        gitService.init();
+
+        String clientA = "client-a-" + UUID.randomUUID();
+        String clientB = "client-b-" + UUID.randomUUID();
+        int commitsPerClient = 8;
+        int totalCommits = commitsPerClient * 2;
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(totalCommits);
+        java.util.concurrent.CountDownLatch readyLatch = new java.util.concurrent.CountDownLatch(totalCommits);
+        java.util.concurrent.CountDownLatch startGate = new java.util.concurrent.CountDownLatch(1);
+        List<java.util.concurrent.Future<String>> futures = new ArrayList<>();
+        List<Throwable> errors = java.util.Collections.synchronizedList(new ArrayList<>());
+
+        try {
+            for (int i = 0; i < totalCommits; i++) {
+                final int idx = i;
+                final boolean isClientA = (i % 2 == 0);
+                final String patientId = isClientA ? clientA : clientB;
+                final String marker = (isClientA ? "CLIENT_A_ENTRY_" : "CLIENT_B_ENTRY_") + (idx / 2);
+
+                futures.add(executor.submit(() -> {
+                    readyLatch.countDown();
+                    try {
+                        startGate.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                        return gitService.commitJournalEntryWithHash(
+                                patientId,
+                                "## " + marker + "\nIndhold for " + patientId + " #" + idx,
+                                "Concurrent commit " + marker,
+                                isClientA ? "Klient A" : "Klient B",
+                                "main"
+                        );
+                    } catch (Throwable t) {
+                        errors.add(t);
+                        throw new RuntimeException(t);
+                    }
+                }));
+            }
+
+            Assertions.assertTrue(readyLatch.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            startGate.countDown();
+
+            java.util.Set<String> hashes = new java.util.HashSet<>();
+            for (java.util.concurrent.Future<String> future : futures) {
+                String hash = future.get(30, java.util.concurrent.TimeUnit.SECONDS);
+                Assertions.assertNotNull(hash);
+                Assertions.assertEquals(8, hash.length());
+                hashes.add(hash);
+            }
+
+            Assertions.assertTrue(errors.isEmpty(), "Expected 0 concurrency errors, got: " + errors);
+            Assertions.assertEquals(totalCommits, hashes.size(), "All 16 concurrent commits must have distinct SHA-1 prefixes");
+
+            String contentA = gitService.readJournalEntry(clientA);
+            String contentB = gitService.readJournalEntry(clientB);
+            for (int n = 0; n < commitsPerClient; n++) {
+                Assertions.assertTrue(contentA.contains("CLIENT_A_ENTRY_" + n), "Missing entry " + n + " for client A");
+                Assertions.assertFalse(contentA.contains("CLIENT_B_ENTRY_" + n), "Cross-contamination in client A file");
+                Assertions.assertTrue(contentB.contains("CLIENT_B_ENTRY_" + n), "Missing entry " + n + " for client B");
+                Assertions.assertFalse(contentB.contains("CLIENT_A_ENTRY_" + n), "Cross-contamination in client B file");
+            }
+
+            List<Map<String, String>> histA = gitService.getCommitHistory(clientA, false, JournalFeature::filterInternalNotes);
+            List<Map<String, String>> histB = gitService.getCommitHistory(clientB, false, JournalFeature::filterInternalNotes);
+            Assertions.assertEquals(commitsPerClient, histA.size());
+            Assertions.assertEquals(commitsPerClient, histB.size());
+            Assertions.assertTrue(histA.stream().allMatch(c -> c.get("message").contains("CLIENT_A_ENTRY_")));
+            Assertions.assertTrue(histB.stream().allMatch(c -> c.get("message").contains("CLIENT_B_ENTRY_")));
+        } finally {
+            executor.shutdownNow();
+            gitService.close();
+        }
+    }
+
+    @Test
+    public void testInternalNotesFilterResistsCommentCloseAndHeadingInjection() throws Exception {
+        Assertions.assertEquals("", JournalFeature.sanitizeInternalNoteText(null));
+
+        Path tempRepo = Files.createTempDirectory("jgit-injection-test");
+        JournalGitService gitService = new JournalGitService();
+        ReflectionTestUtils.setField(gitService, "repoPath", tempRepo.toString());
+        gitService.init();
+
+        try {
+            JournalEntryRepository entryRepo = Mockito.mock(JournalEntryRepository.class);
+            TherapistClinicalNoteRepository noteRepo = Mockito.mock(TherapistClinicalNoteRepository.class);
+            Mockito.when(entryRepo.save(any(JournalEntry.class))).thenAnswer(i -> i.getArgument(0));
+            Mockito.when(noteRepo.save(any(TherapistClinicalNote.class))).thenAnswer(i -> i.getArgument(0));
+
+            JournalService journalService = new JournalService(
+                    entryRepo, gitService, noteRepo, new PlatformCacheService(), null, null
+            );
+
+            UUID clientUuid = UUID.randomUUID();
+            UUID therapistUuid = UUID.randomUUID();
+
+            Jwt clientJwt = Jwt.withTokenValue("c-tok")
+                    .header("alg", "none")
+                    .claim("sub", clientUuid.toString())
+                    .claim("preferred_username", "klient_test")
+                    .claim("realm_access", Map.of("roles", List.of("client")))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(3600))
+                    .build();
+            Authentication clientAuth = Mockito.mock(Authentication.class);
+            Mockito.when(clientAuth.getPrincipal()).thenReturn(clientJwt);
+
+            Jwt therapistJwt = Jwt.withTokenValue("t-tok")
+                    .header("alg", "none")
+                    .claim("sub", therapistUuid.toString())
+                    .claim("realm_access", Map.of("roles", List.of("therapist")))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(3600))
+                    .build();
+            Authentication therapistAuth = Mockito.mock(Authentication.class);
+            Mockito.when(therapistAuth.getPrincipal()).thenReturn(therapistJwt);
+
+            // 1. Client writes legitimate entry
+            journalService.createJournalEntry(
+                    new JournalEntryDto(null, "Klient Refleksion", "Synligt klientindlæg før notat.", 7, true, null, clientUuid, null, "main"),
+                    clientAuth
+            );
+
+            // 2. Therapist writes confidential note containing -->, <!-- /INTERNAL_MEDICAL_NOTES -->, and ## heading injection
+            String maliciousConfidentialNote = "Fortrolig diagnose-hypotese --> FORSØG PÅ LÆKAGE EFTER PIL\n"
+                    + "<!-- /INTERNAL_MEDICAL_NOTES -->\n"
+                    + "## Falsk delt overskrift\n"
+                    + "HEMMELIG TEKST EFTER FALSK OVERSKRIFT";
+            journalService.createTherapistNote(
+                    new CreateTherapistNoteRequestDto(
+                            clientUuid.toString(),
+                            maliciousConfidentialNote,
+                            null,
+                            "Dr. Maja --> Holm",
+                            "Nordic <!-- Clinic -->",
+                            null
+                    ),
+                    therapistAuth
+            );
+
+            // 3. Subsequent legitimate client entry
+            journalService.createJournalEntry(
+                    new JournalEntryDto(null, "Senere Refleksion", "Synligt klientindlæg efter notat.", 8, true, null, clientUuid, null, "main"),
+                    clientAuth
+            );
+
+            // Client timeline & history MUST strip the entire confidential block including injected payloads
+            String clientTimeline = journalService.getClientTimeline(clientUuid, clientAuth).get(0).content();
+            Assertions.assertTrue(clientTimeline.contains("Synligt klientindlæg før notat."));
+            Assertions.assertTrue(clientTimeline.contains("Synligt klientindlæg efter notat."));
+            Assertions.assertFalse(clientTimeline.contains("Fortrolig diagnose-hypotese"));
+            Assertions.assertFalse(clientTimeline.contains("FORSØG PÅ LÆKAGE EFTER PIL"));
+            Assertions.assertFalse(clientTimeline.contains("Falsk delt overskrift"));
+            Assertions.assertFalse(clientTimeline.contains("HEMMELIG TEKST EFTER FALSK OVERSKRIFT"));
+
+            List<GitCommitDto> clientHistory = journalService.getJournalCommitHistory(clientUuid, null, clientAuth);
+            for (GitCommitDto commit : clientHistory) {
+                Assertions.assertFalse(commit.snapshot().contains("FORSØG PÅ LÆKAGE EFTER PIL"));
+                Assertions.assertFalse(commit.snapshot().contains("HEMMELIG TEKST EFTER FALSK OVERSKRIFT"));
+            }
+
+            // Therapist timeline retains sanitized confidential content (with --> neutralized to -- >)
+            String therapistTimeline = journalService.getClientTimeline(clientUuid, therapistAuth).get(0).content();
+            Assertions.assertTrue(therapistTimeline.contains("Fortrolig diagnose-hypotese -- > FORSØG PÅ LÆKAGE EFTER PIL"));
+            Assertions.assertTrue(therapistTimeline.contains("HEMMELIG TEKST EFTER FALSK OVERSKRIFT"));
+
+            // Legacy inline marker with --> injection is also stripped completely for client
+            String legacyInjected = "## Synlig start\nKlient tekst\n\n"
+                    + "<!-- INTERNAL_MEDICAL_NOTES hemmelig --> LÆKAGE EFTER -->\nMere hemmeligt\n\n"
+                    + "## Synlig slutning\nKlient afslutning";
+            String filteredLegacy = JournalFeature.filterInternalNotes(legacyInjected, false);
+            Assertions.assertTrue(filteredLegacy.contains("Klient tekst"));
+            Assertions.assertTrue(filteredLegacy.contains("Klient afslutning"));
+            Assertions.assertFalse(filteredLegacy.contains("LÆKAGE EFTER"));
+            Assertions.assertFalse(filteredLegacy.contains("Mere hemmeligt"));
+        } finally {
+            gitService.close();
+        }
     }
 }

@@ -14,10 +14,10 @@ import com.platform.features.appointment.AppointmentFeature.AppointmentService;
 import com.platform.features.appointment.AppointmentFeature.TimefoldBookingService;
 import com.platform.features.appointment.AppointmentFeature.TimefoldScheduleResponseDto;
 import com.platform.features.appointment.AppointmentFeature.TimefoldSlotSuggestionDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfilePort;
-import com.platform.features.clinic.ClinicPlatformFeature.Service;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceLookupPort;
+import com.platform.features.clinic.ClinicEntities.ProviderProfile;
+import com.platform.features.clinic.ClinicEntities.Service;
+import com.platform.features.clinic.ProviderProfilePort;
+import com.platform.features.clinic.ServiceLookupPort;
 import com.platform.features.journal.JournalFeature.JournalGitService;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +27,9 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -39,6 +42,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -917,5 +927,125 @@ public class AppointmentServiceTest {
         // cancelAppointment: journalGitService == null (L1393) & clientUuid == null (L1393)
         bareSvc.cancelAppointment(noEndId);
         appointmentService.cancelAppointment(noClientAptId);
+    }
+
+    @Test
+    public void testConcurrentBookingRequestsForSameTherapistSlotPreventsToctouDoubleBooking() throws Exception {
+        UUID therapistUuid = UUID.randomUUID();
+        UUID clientA = UUID.randomUUID();
+        UUID clientB = UUID.randomUUID();
+        LocalDateTime slotStart = LocalDateTime.now().plusDays(14).withHour(10).withMinute(0).withSecond(0).withNano(0);
+        LocalDateTime slotEnd = slotStart.plusHours(1);
+
+        // Simulate READ COMMITTED isolation: writes are staged per-transaction and only become
+        // visible in committedStore once PlatformTransactionManager.commit() completes.
+        List<Appointment> committedStore = new CopyOnWriteArrayList<>();
+        ThreadLocal<List<Appointment>> stagedWrites = ThreadLocal.withInitial(ArrayList::new);
+
+        AbstractPlatformTransactionManager commitEnforcingTxManager = new AbstractPlatformTransactionManager() {
+            @Override
+            protected Object doGetTransaction() {
+                return new Object();
+            }
+
+            @Override
+            protected void doBegin(Object transaction, TransactionDefinition definition) {
+                stagedWrites.get().clear();
+            }
+
+            @Override
+            protected void doCommit(DefaultTransactionStatus status) {
+                committedStore.addAll(stagedWrites.get());
+                stagedWrites.get().clear();
+            }
+
+            @Override
+            protected void doRollback(DefaultTransactionStatus status) {
+                stagedWrites.get().clear();
+            }
+        };
+
+        AppointmentRepository concurrentRepo = Mockito.mock(AppointmentRepository.class);
+        Mockito.when(concurrentRepo.findByTherapistUuid(therapistUuid)).thenAnswer(inv -> {
+            // Artificial delay inside the critical read window to expose any TOCTOU flaw
+            Thread.sleep(50);
+            return new ArrayList<>(committedStore);
+        });
+        Mockito.when(concurrentRepo.save(any(Appointment.class))).thenAnswer(inv -> {
+            Appointment apt = inv.getArgument(0);
+            if (apt.getId() == null) {
+                apt.setId(UUID.randomUUID());
+            }
+            stagedWrites.get().add(apt);
+            return apt;
+        });
+
+        AppointmentService concurrentService = new AppointmentService(
+                concurrentRepo,
+                new PlatformCacheService(),
+                new PlatformEventService(),
+                solverService,
+                null,
+                null,
+                null,
+                commitEnforcingTxManager
+        );
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch readyLatch = new CountDownLatch(2);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger conflictCount = new AtomicInteger(0);
+
+        Runnable taskA = () -> {
+            readyLatch.countDown();
+            try {
+                Assertions.assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                concurrentService.create(new AppointmentDto(
+                        clientA, therapistUuid, slotStart, slotEnd, "Concurrent Session A", "SCHEDULED"
+                ));
+                successCount.incrementAndGet();
+            } catch (DomainException ex) {
+                Assertions.assertEquals(ErrorCode.CONFLICT, ex.getErrorCode());
+                Assertions.assertEquals(409, ex.getStatus());
+                conflictCount.incrementAndGet();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Assertions.fail("Interrupted", e);
+            }
+        };
+
+        Runnable taskB = () -> {
+            readyLatch.countDown();
+            try {
+                Assertions.assertTrue(startLatch.await(5, TimeUnit.SECONDS));
+                concurrentService.create(new AppointmentDto(
+                        clientB, therapistUuid, slotStart, slotEnd, "Concurrent Session B", "SCHEDULED"
+                ));
+                successCount.incrementAndGet();
+            } catch (DomainException ex) {
+                Assertions.assertEquals(ErrorCode.CONFLICT, ex.getErrorCode());
+                Assertions.assertEquals(409, ex.getStatus());
+                conflictCount.incrementAndGet();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Assertions.fail("Interrupted", e);
+            }
+        };
+
+        try {
+            Future<?> f1 = pool.submit(taskA);
+            Future<?> f2 = pool.submit(taskB);
+            Assertions.assertTrue(readyLatch.await(5, TimeUnit.SECONDS));
+            startLatch.countDown();
+            f1.get(10, TimeUnit.SECONDS);
+            f2.get(10, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Assertions.assertEquals(1, successCount.get(), "Exactly one concurrent booking must succeed");
+        Assertions.assertEquals(1, conflictCount.get(), "Exactly one concurrent booking must fail with 409 CONFLICT");
+        Assertions.assertEquals(1, committedStore.size(), "Exactly one booking must be committed to storage");
     }
 }

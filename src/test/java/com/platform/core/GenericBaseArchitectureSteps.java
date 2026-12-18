@@ -5,11 +5,11 @@ import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicPlatformFeature.Organisation;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.Service;
+import com.platform.features.clinic.ClinicEntities.ClientProfile;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.ClinicEntities.Organisation;
+import com.platform.features.clinic.ClinicEntities.ProviderProfile;
+import com.platform.features.clinic.ClinicEntities.Service;
 import com.platform.features.i18n.I18nFeature.I18nDictionary;
 import com.platform.features.journal.JournalFeature.JournalEntry;
 import com.platform.features.journal.JournalFeature.TherapistClinicalNote;
@@ -74,11 +74,11 @@ public class GenericBaseArchitectureSteps {
                 Map.entry("TherapistClinicalNoteRepository", "com.platform.features.journal.JournalFeature$TherapistClinicalNoteRepository"),
                 Map.entry("TherapistNoteRepository", "com.platform.features.journal.JournalFeature$TherapistNoteRepository"),
                 Map.entry("PsychotraumatologyTestRepository", "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyTestRepository"),
-                Map.entry("ClientProfileRepository", "com.platform.features.clinic.ClinicPlatformFeature$ClientProfileRepository"),
-                Map.entry("OrganisationRepository", "com.platform.features.clinic.ClinicPlatformFeature$OrganisationRepository"),
-                Map.entry("ProviderProfileRepository", "com.platform.features.clinic.ClinicPlatformFeature$ProviderProfileRepository"),
-                Map.entry("ServiceRepository", "com.platform.features.clinic.ClinicPlatformFeature$ServiceRepository"),
-                Map.entry("HandshakeRepository", "com.platform.features.clinic.ClinicPlatformFeature$HandshakeRepository")
+                Map.entry("ClientProfileRepository", "com.platform.features.clinic.ClientProfileRepository"),
+                Map.entry("OrganisationRepository", "com.platform.features.clinic.OrganisationRepository"),
+                Map.entry("ProviderProfileRepository", "com.platform.features.clinic.ProviderProfileRepository"),
+                Map.entry("ServiceRepository", "com.platform.features.clinic.ServiceRepository"),
+                Map.entry("HandshakeRepository", "com.platform.features.clinic.HandshakeRepository")
         );
         String fqcn = repos.get(simpleName);
         Assertions.assertNotNull(fqcn, "Unknown domain repository: " + simpleName);
@@ -91,7 +91,7 @@ public class GenericBaseArchitectureSteps {
                 "JournalService", "com.platform.features.journal.JournalFeature$JournalService",
                 "PsychotraumatologyService", "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyService",
                 "UserService", "com.platform.features.user.UserFeature$UserService",
-                "ClinicPlatformService", "com.platform.features.clinic.ClinicPlatformFeature$ClinicPlatformService"
+                "ClinicPlatformService", "com.platform.features.clinic.ClinicPlatformService"
         );
         String fqcn = services.get(simpleName);
         Assertions.assertNotNull(fqcn, "Unknown domain service: " + simpleName);
@@ -104,7 +104,7 @@ public class GenericBaseArchitectureSteps {
                 "JournalController", "com.platform.features.journal.JournalFeature$JournalController",
                 "PsychotraumatologyController", "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyController",
                 "UserController", "com.platform.features.user.UserFeature$UserController",
-                "ClinicPlatformController", "com.platform.features.clinic.ClinicPlatformFeature$ClinicPlatformController"
+                "ClinicPlatformController", "com.platform.features.clinic.ClinicPlatformController"
         );
         String fqcn = controllers.get(simpleName);
         Assertions.assertNotNull(fqcn, "Unknown domain controller: " + simpleName);

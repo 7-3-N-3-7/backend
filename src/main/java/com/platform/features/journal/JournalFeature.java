@@ -9,8 +9,8 @@ import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakePort;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.HandshakePort;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -71,6 +71,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -110,9 +111,27 @@ public final class JournalFeature {
     private JournalFeature() {}
 
     private static final String INTERNAL_NOTES_MARKER = "<!-- INTERNAL_MEDICAL_NOTES -->";
-    private static final Pattern INTERNAL_NOTES_PATTERN = Pattern.compile(
-            INTERNAL_NOTES_MARKER + "[\\s\\S]*?(?=(\\r?\\n## |\\r?\\n" + INTERNAL_NOTES_MARKER + "|$))"
+    private static final String INTERNAL_NOTES_END_MARKER = "<!-- /INTERNAL_MEDICAL_NOTES -->";
+    private static final Pattern DELIMITED_INTERNAL_NOTES_PATTERN = Pattern.compile(
+            Pattern.quote(INTERNAL_NOTES_MARKER) + "[\\s\\S]*?" + Pattern.quote(INTERNAL_NOTES_END_MARKER)
     );
+    private static final Pattern INTERNAL_NOTES_PATTERN = Pattern.compile(
+            "<!--\\s*INTERNAL_MEDICAL_NOTES[\\s\\S]*?(?=(\\r?\\n## |\\r?\\n<!--\\s*INTERNAL_MEDICAL_NOTES|$))"
+    );
+
+    /**
+     * Sanitiserer fortrolig klinisk notattekst inden indlejring i {@code INTERNAL_MEDICAL_NOTES}-blokke,
+     * så {@code -->}, {@code <!--} eller markdown-overskrifter ({@code ## }) ikke kan lukke blokken
+     * præmaturt og lække fortroligt indhold til klienten.
+     */
+    public static String sanitizeInternalNoteText(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("<!--", "< !--")
+                .replace("-->", "-- >")
+                .replaceAll("(?m)^## ", "### ");
+    }
 
     /**
      * Fjerner fortrolige kliniske behandlernotater ({@code <!-- INTERNAL_MEDICAL_NOTES -->}),
@@ -125,7 +144,8 @@ public final class JournalFeature {
         if (isTherapist) {
             return rawMarkdown;
         }
-        return INTERNAL_NOTES_PATTERN.matcher(rawMarkdown)
+        String withoutDelimited = DELIMITED_INTERNAL_NOTES_PATTERN.matcher(rawMarkdown).replaceAll("");
+        return INTERNAL_NOTES_PATTERN.matcher(withoutDelimited)
                 .replaceAll("")
                 .replaceAll("\\n{3,}", "\n\n")
                 .trim();
@@ -579,6 +599,7 @@ public final class JournalFeature {
         private String repoPath;
 
         private Git git;
+        private final ReentrantLock gitWriteLock = new ReentrantLock();
         private final Map<String, List<Map<String, String>>> historyCache = new ConcurrentHashMap<>();
 
         @PostConstruct
@@ -613,6 +634,7 @@ public final class JournalFeature {
         }
 
         public String commitJournalEntryWithHash(String patientId, String entryContent, String commitMessage, String authorName, String branchName) {
+            gitWriteLock.lock();
             try {
                 String effectiveBranch = (branchName != null && !branchName.isBlank()) ? branchName.trim() : "main";
                 String taggedMessage = commitMessage != null && commitMessage.startsWith("[Branch:")
@@ -636,6 +658,8 @@ public final class JournalFeature {
             } catch (IOException | GitAPIException e) {
                 log.error("Failed to commit journal entry for patient " + patientId, e);
                 throw new RuntimeException("Commit failed", e);
+            } finally {
+                gitWriteLock.unlock();
             }
         }
 
@@ -1047,9 +1071,13 @@ public final class JournalFeature {
                     String aptTrailer = (appointmentId != null && !noteText.contains("Refs-Appointment"))
                             ? "\nRefs-Appointment: #" + appointmentId
                             : "";
+                    String safeTherapistName = sanitizeInternalNoteText(therapistName);
+                    String safeOrganisationName = sanitizeInternalNoteText(organisationName);
+                    String safeNoteText = sanitizeInternalNoteText(noteText);
                     String formattedInternalBlock = INTERNAL_NOTES_MARKER + "\n"
-                            + "**[CONFIDENTIAL CLINICAL NOTE | " + therapistName + " (" + organisationName + ") | " + LocalDateTime.now() + "]**\n"
-                            + noteText + aptTrailer;
+                            + "**[CONFIDENTIAL CLINICAL NOTE | " + safeTherapistName + " (" + safeOrganisationName + ") | " + LocalDateTime.now() + "]**\n"
+                            + safeNoteText + aptTrailer + "\n"
+                            + INTERNAL_NOTES_END_MARKER;
                     String commitHash = journalGitService != null
                             ? journalGitService.commitJournalEntryWithHash(
                                     clientUuid.toString(),

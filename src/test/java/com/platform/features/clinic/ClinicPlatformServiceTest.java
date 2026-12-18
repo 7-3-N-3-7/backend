@@ -6,37 +6,30 @@ import com.platform.config.SecurityConfig;
 import com.platform.core.BaseDomainCore.DomainException;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewAppointmentDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientOverviewHandshakeDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshakeDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClinicDirectoryDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClinicPlatformController;
-import com.platform.features.clinic.ClinicPlatformFeature.ClinicPlatformService;
-import com.platform.features.clinic.ClinicPlatformFeature.DeleteServiceResponseDto;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakeStatusUpdateRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.MeUserContextDto;
-import com.platform.features.clinic.ClinicPlatformFeature.OnboardingRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.Organisation;
-import com.platform.features.clinic.ClinicPlatformFeature.OrganisationDto;
-import com.platform.features.clinic.ClinicPlatformFeature.OrganisationRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfileDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfileRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.Service;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceUpsertRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.TherapistOnboardingRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewAppointmentDto;
-import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewClientDto;
-import com.platform.features.clinic.ClinicPlatformFeature.TherapistOverviewDto;
+import com.platform.features.clinic.ClinicDtos.ClientOverviewAppointmentDto;
+import com.platform.features.clinic.ClinicDtos.ClientOverviewDto;
+import com.platform.features.clinic.ClinicDtos.ClientOverviewHandshakeDto;
+import com.platform.features.clinic.ClinicDtos.ClientProfileDto;
+import com.platform.features.clinic.ClinicDtos.ClientTherapistHandshakeDto;
+import com.platform.features.clinic.ClinicDtos.ClinicDirectoryDto;
+import com.platform.features.clinic.ClinicDtos.DeleteServiceResponseDto;
+import com.platform.features.clinic.ClinicDtos.HandshakeRequestDto;
+import com.platform.features.clinic.ClinicDtos.HandshakeStatusUpdateRequestDto;
+import com.platform.features.clinic.ClinicDtos.MeUserContextDto;
+import com.platform.features.clinic.ClinicDtos.OnboardingRequestDto;
+import com.platform.features.clinic.ClinicDtos.OrganisationDto;
+import com.platform.features.clinic.ClinicDtos.ProviderProfileDto;
+import com.platform.features.clinic.ClinicDtos.ServiceDto;
+import com.platform.features.clinic.ClinicDtos.ServiceUpsertRequestDto;
+import com.platform.features.clinic.ClinicDtos.TherapistOnboardingRequestDto;
+import com.platform.features.clinic.ClinicDtos.TherapistOverviewAppointmentDto;
+import com.platform.features.clinic.ClinicDtos.TherapistOverviewClientDto;
+import com.platform.features.clinic.ClinicDtos.TherapistOverviewDto;
+import com.platform.features.clinic.ClinicEntities.ClientProfile;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.ClinicEntities.Organisation;
+import com.platform.features.clinic.ClinicEntities.ProviderProfile;
+import com.platform.features.clinic.ClinicEntities.Service;
 import com.platform.features.journal.JournalFeature.JournalEntry;
 import com.platform.features.journal.JournalFeature.JournalPort;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
@@ -645,7 +638,8 @@ public class ClinicPlatformServiceTest {
         Mockito.when(clientProfileRepository.findByUserId(userUuid))
                 .thenReturn(Optional.empty());
 
-        SecurityConfig secConfig = new SecurityConfig();
+        String bffSecret = "clinic-test-bff-hmac-secret-32-bytes-key";
+        SecurityConfig secConfig = new SecurityConfig(true, bffSecret);
 
         Jwt clientOnlyJwt = Jwt.withTokenValue("client-only-jwt")
                 .header("alg", "none")
@@ -693,17 +687,24 @@ public class ClinicPlatformServiceTest {
         Assertions.assertTrue(malformedAuth.getAuthorities().isEmpty());
 
         OncePerRequestFilter bffFilter = ReflectionTestUtils.invokeMethod(secConfig, "bffSessionHeaderFilter");
-        HttpServletRequest mockReq = Mockito.mock(HttpServletRequest.class);
-        HttpServletResponse mockResp = Mockito.mock(HttpServletResponse.class);
+        org.springframework.mock.web.MockHttpServletRequest mockReq = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/clinic/me");
+        org.springframework.mock.web.MockHttpServletResponse mockResp = new org.springframework.mock.web.MockHttpServletResponse();
         FilterChain mockChain = Mockito.mock(FilterChain.class);
 
         SecurityContextHolder.getContext().setAuthentication(keycloakTherapistAuth);
         bffFilter.doFilter(mockReq, mockResp, mockChain);
 
         SecurityContextHolder.clearContext();
-        Mockito.when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn(userUuid.toString());
-        Mockito.when(mockReq.getHeader("X-Auth-Roles")).thenReturn("client, ,therapist");
+        String ts = String.valueOf(Instant.now().getEpochSecond());
+        String rolesHeader = "client, ,therapist";
+        String canonical = SecurityConfig.buildCanonicalBffPayload(userUuid.toString(), null, null, null, rolesHeader, ts);
+        String signature = SecurityConfig.computeHmacSha256Hex(bffSecret, canonical);
+        mockReq.addHeader(SecurityConfig.HEADER_USER_UUID, userUuid.toString());
+        mockReq.addHeader(SecurityConfig.HEADER_ROLES, rolesHeader);
+        mockReq.addHeader(SecurityConfig.HEADER_TIMESTAMP, ts);
+        mockReq.addHeader(SecurityConfig.HEADER_SIGNATURE, signature);
         bffFilter.doFilter(mockReq, mockResp, mockChain);
+        Assertions.assertNotNull(SecurityContextHolder.getContext().getAuthentication());
 
         Jwt noRealmJwt = Jwt.withTokenValue("tok")
                 .header("alg", "none")
@@ -1693,8 +1694,22 @@ public class ClinicPlatformServiceTest {
             return cp;
         });
 
-        Assertions.assertEquals(1, controller.getAll().getBody().size());
-        Assertions.assertEquals(1, controller.getAllPaged(PageRequest.of(0, 10)).getBody().getTotalElements());
+        Jwt adminJwt = Jwt.withTokenValue("admin-tok")
+                .header("alg", "none")
+                .claim("sub", UUID.randomUUID().toString())
+                .claim("realm_access", Map.of("roles", List.of("admin")))
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        SecurityContextHolder.getContext().setAuthentication(
+                new JwtAuthenticationToken(adminJwt, List.of(new SimpleGrantedAuthority("ROLE_admin")))
+        );
+        try {
+            Assertions.assertEquals(1, controller.getAll().getBody().size());
+            Assertions.assertEquals(1, controller.getAllPaged(PageRequest.of(0, 10)).getBody().getTotalElements());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
         Assertions.assertEquals("Maja Klient", controller.getById(clientId).getBody().fullName());
 
         // Partial DTO with null optional fields & validation checks
@@ -1841,5 +1856,120 @@ public class ClinicPlatformServiceTest {
         ), null);
         Assertions.assertEquals("DK00ORG00001234", savedBlankIban.getIban());
         Assertions.assertEquals("Keep existing", savedBlankIban.getBiography());
+    }
+
+    @Test
+    public void testGdprServerSideClientListFiltering() {
+        UUID therapistUuid = UUID.randomUUID();
+        UUID otherTherapistUuid = UUID.randomUUID();
+        UUID activeClientUuid = UUID.randomUUID();
+        UUID pendingClientUuid = UUID.randomUUID();
+        UUID revokedClientUuid = UUID.randomUUID();
+        UUID unlinkedClientUuid = UUID.randomUUID();
+
+        ClientProfile activeCp = new ClientProfile(activeClientUuid, "Aktiv Klient", "1990-01-01", "Vej 1", "2100", "+4511", "aktiv@ex.dk");
+        ClientProfile pendingCp = new ClientProfile(pendingClientUuid, "Afventende Klient", "1991-01-01", "Vej 2", "2100", "+4512", "pend@ex.dk");
+        ClientProfile revokedCp = new ClientProfile(revokedClientUuid, "Tilbagekaldt Klient", "1992-01-01", "Vej 3", "2100", "+4513", "rev@ex.dk");
+        ClientProfile unlinkedCp = new ClientProfile(unlinkedClientUuid, "Fremmed Klient", "1993-01-01", "Vej 4", "2100", "+4514", "frem@ex.dk");
+        ClientProfile selfTherapistCp = new ClientProfile(therapistUuid, "Mig Selv Terapeut", "1980-01-01", "Vej 5", "2100", "+4515", "self@klinik.dk");
+        ClientProfile otherTherapistCp = new ClientProfile(otherTherapistUuid, "Kollega Terapeut", "1981-01-01", "Vej 6", "2100", "+4516", "kollega@klinik.dk");
+        ClientProfile nullUserIdCp = new ClientProfile();
+        nullUserIdCp.setFullName("Null UserId");
+
+        List<ClientProfile> allProfiles = List.of(
+                activeCp, pendingCp, revokedCp, unlinkedCp, selfTherapistCp, otherTherapistCp, nullUserIdCp
+        );
+        Mockito.when(clientProfileRepository.findAll()).thenReturn(allProfiles);
+        Mockito.when(clientProfileRepository.findAll(PageRequest.of(0, 10))).thenReturn(new PageImpl<>(allProfiles));
+        Mockito.when(clientProfileRepository.findByUserId(activeClientUuid)).thenReturn(Optional.of(activeCp));
+        Mockito.when(clientProfileRepository.findByUserId(unlinkedClientUuid)).thenReturn(Optional.empty());
+
+        Jwt therapistJwt = Jwt.withTokenValue("t-tok")
+                .header("alg", "none")
+                .claim("sub", therapistUuid.toString())
+                .claim("realm_access", Map.of("roles", List.of("therapist")))
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        Authentication therapistAuth = new JwtAuthenticationToken(
+                therapistJwt, List.of(new SimpleGrantedAuthority("ROLE_therapist"))
+        );
+
+        try {
+            // (a) Therapist with NO active handshakes -> empty list []
+            Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of());
+            SecurityContextHolder.getContext().setAuthentication(therapistAuth);
+            Assertions.assertTrue(controller.getAll().getBody().isEmpty());
+            Assertions.assertTrue(controller.getAllPaged(PageRequest.of(0, 10)).getBody().isEmpty());
+
+            // (b) Therapist with 1 ACTIVE + 1 PENDING + 1 REVOKED + self-handshake + null clientUuid -> ONLY the 1 ACTIVE client
+            ClientTherapistHandshake activeHs = new ClientTherapistHandshake(activeClientUuid, "Aktiv Klient", therapistUuid, "T", "Org", "ACTIVE");
+            ClientTherapistHandshake pendingHs = new ClientTherapistHandshake(pendingClientUuid, "Afventende Klient", therapistUuid, "T", "Org", "PENDING");
+            ClientTherapistHandshake revokedHs = new ClientTherapistHandshake(revokedClientUuid, "Tilbagekaldt Klient", therapistUuid, "T", "Org", "REVOKED");
+            ClientTherapistHandshake selfHs = new ClientTherapistHandshake(therapistUuid, "Mig Selv Terapeut", therapistUuid, "T", "Org", "ACTIVE");
+            ClientTherapistHandshake nullClientHs = new ClientTherapistHandshake(null, null, therapistUuid, "T", "Org", "ACTIVE");
+            Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid))
+                    .thenReturn(List.of(activeHs, pendingHs, revokedHs, selfHs, nullClientHs));
+
+            List<ClientProfileDto> visibleForTherapist = controller.getAll().getBody();
+            Assertions.assertEquals(1, visibleForTherapist.size());
+            Assertions.assertEquals(activeClientUuid, visibleForTherapist.get(0).userId());
+
+            Page<ClientProfileDto> pagedForTherapist = controller.getAllPaged(PageRequest.of(0, 10)).getBody();
+            Assertions.assertEquals(1, pagedForTherapist.getTotalElements());
+            Assertions.assertEquals(activeClientUuid, pagedForTherapist.getContent().get(0).userId());
+
+            // (c) PROVIDER role with null authorities (roles only in realm_access) gets same strict filtering
+            Jwt providerJwt = Jwt.withTokenValue("p-tok")
+                    .header("alg", "none")
+                    .claim("sub", therapistUuid.toString())
+                    .claim("realm_access", Map.of("roles", List.of("PROVIDER")))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(3600))
+                    .build();
+            Authentication providerAuth = Mockito.mock(Authentication.class);
+            Mockito.when(providerAuth.getPrincipal()).thenReturn(providerJwt);
+            Mockito.when(providerAuth.getAuthorities()).thenReturn(null);
+            SecurityContextHolder.getContext().setAuthentication(providerAuth);
+            List<ClientProfileDto> visibleForProvider = controller.getAll().getBody();
+            Assertions.assertEquals(1, visibleForProvider.size());
+            Assertions.assertEquals(activeClientUuid, visibleForProvider.get(0).userId());
+
+            // (d) Regular CLIENT sees only their own ClientProfile (never peers)
+            Jwt clientJwt = Jwt.withTokenValue("c-tok")
+                    .header("alg", "none")
+                    .claim("sub", activeClientUuid.toString())
+                    .claim("realm_access", Map.of("roles", List.of("client")))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(3600))
+                    .build();
+            SecurityContextHolder.getContext().setAuthentication(
+                    new JwtAuthenticationToken(clientJwt, List.of(new SimpleGrantedAuthority("ROLE_client")))
+            );
+            List<ClientProfileDto> visibleForClient = controller.getAll().getBody();
+            Assertions.assertEquals(1, visibleForClient.size());
+            Assertions.assertEquals(activeClientUuid, visibleForClient.get(0).userId());
+
+            // (e) ADMIN retains full administrative overview
+            Jwt adminJwt = Jwt.withTokenValue("a-tok")
+                    .header("alg", "none")
+                    .claim("sub", UUID.randomUUID().toString())
+                    .claim("realm_access", Map.of("roles", List.of("admin")))
+                    .issuedAt(Instant.now())
+                    .expiresAt(Instant.now().plusSeconds(3600))
+                    .build();
+            SecurityContextHolder.getContext().setAuthentication(
+                    new JwtAuthenticationToken(adminJwt, List.of(new SimpleGrantedAuthority("ROLE_admin")))
+            );
+            Assertions.assertEquals(allProfiles.size(), controller.getAll().getBody().size());
+            Assertions.assertEquals(allProfiles.size(), controller.getAllPaged(PageRequest.of(0, 10)).getBody().getTotalElements());
+
+            // (f) Unauthenticated fails closed with 401
+            SecurityContextHolder.clearContext();
+            DomainException unauthEx = Assertions.assertThrows(DomainException.class, () -> controller.getAll());
+            Assertions.assertEquals(401, unauthEx.getStatus());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 }

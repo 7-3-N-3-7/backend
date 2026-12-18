@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration;
 import org.springframework.boot.autoconfigure.data.mongo.MongoRepositoriesAutoConfiguration;
+import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
 import org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -49,7 +50,8 @@ import java.util.concurrent.ConcurrentHashMap;
     MongoAutoConfiguration.class,
     MongoDataAutoConfiguration.class,
     MongoRepositoriesAutoConfiguration.class,
-    RedissonAutoConfigurationV2.class
+    RedissonAutoConfigurationV2.class,
+    KafkaAutoConfiguration.class
 })
 public class UserSteps {
 

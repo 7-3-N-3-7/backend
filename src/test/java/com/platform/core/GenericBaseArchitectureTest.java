@@ -404,12 +404,8 @@ public class GenericBaseArchitectureTest {
             mocked.verify(() -> org.springframework.boot.SpringApplication.run(com.platform.BackendApplication.class, args));
         }
 
-<<<<<<< HEAD
         String testSecret = "arch-test-bff-hmac-secret-key-32-bytes";
         com.platform.config.SecurityConfig customSecurity = new com.platform.config.SecurityConfig(true, testSecret) {
-=======
-        com.platform.config.SecurityConfig customSecurity = new com.platform.config.SecurityConfig() {
->>>>>>> 1f37514e56e64f217d5373266d6b0592a2453178
             @Override
             public org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter jwtAuthenticationConverter() {
                 var conv = mock(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter.class);
@@ -419,7 +415,6 @@ public class GenericBaseArchitectureTest {
         };
         org.springframework.web.filter.OncePerRequestFilter filter =
                 org.springframework.test.util.ReflectionTestUtils.invokeMethod(customSecurity, "bffSessionHeaderFilter");
-<<<<<<< HEAD
         String userUuid = UUID.randomUUID().toString();
         String timestamp = String.valueOf(java.time.Instant.now().getEpochSecond());
         String canonical = com.platform.config.SecurityConfig.buildCanonicalBffPayload(
@@ -430,10 +425,6 @@ public class GenericBaseArchitectureTest {
         req.addHeader(com.platform.config.SecurityConfig.HEADER_USER_UUID, userUuid);
         req.addHeader(com.platform.config.SecurityConfig.HEADER_TIMESTAMP, timestamp);
         req.addHeader(com.platform.config.SecurityConfig.HEADER_SIGNATURE, signature);
-=======
-        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/test");
-        req.addHeader("X-Auth-User-Uuid", UUID.randomUUID().toString());
->>>>>>> 1f37514e56e64f217d5373266d6b0592a2453178
         org.springframework.mock.web.MockHttpServletResponse resp = new org.springframework.mock.web.MockHttpServletResponse();
         jakarta.servlet.FilterChain chain = mock(jakarta.servlet.FilterChain.class);
         org.springframework.security.core.context.SecurityContextHolder.clearContext();

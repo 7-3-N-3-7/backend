@@ -1857,7 +1857,6 @@ public class ClinicPlatformServiceTest {
         Assertions.assertEquals("DK00ORG00001234", savedBlankIban.getIban());
         Assertions.assertEquals("Keep existing", savedBlankIban.getBiography());
     }
-<<<<<<< HEAD
 
     @Test
     public void testGdprServerSideClientListFiltering() {
@@ -1973,6 +1972,4 @@ public class ClinicPlatformServiceTest {
             SecurityContextHolder.clearContext();
         }
     }
-=======
->>>>>>> 1f37514e56e64f217d5373266d6b0592a2453178
 }

@@ -928,7 +928,6 @@ public class AppointmentServiceTest {
         bareSvc.cancelAppointment(noEndId);
         appointmentService.cancelAppointment(noClientAptId);
     }
-<<<<<<< HEAD
 
     @Test
     public void testConcurrentBookingRequestsForSameTherapistSlotPreventsToctouDoubleBooking() throws Exception {
@@ -1049,6 +1048,4 @@ public class AppointmentServiceTest {
         Assertions.assertEquals(1, conflictCount.get(), "Exactly one concurrent booking must fail with 409 CONFLICT");
         Assertions.assertEquals(1, committedStore.size(), "Exactly one booking must be committed to storage");
     }
-=======
->>>>>>> 1f37514e56e64f217d5373266d6b0592a2453178
 }

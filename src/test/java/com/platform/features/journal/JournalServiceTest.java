@@ -846,7 +846,6 @@ public class JournalServiceTest {
         JournalService mainOnlySvc = new JournalService(blockedRepo, null, null, customCache, null, mainOnlyPort);
         ClientJournalBundleDto blockedBranchBundle = mainOnlySvc.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
         Assertions.assertTrue(blockedBranchBundle.entries().isEmpty());
-<<<<<<< HEAD
     }
 
     @Test
@@ -1031,7 +1030,5 @@ public class JournalServiceTest {
         } finally {
             gitService.close();
         }
-=======
->>>>>>> 1f37514e56e64f217d5373266d6b0592a2453178
     }
 }

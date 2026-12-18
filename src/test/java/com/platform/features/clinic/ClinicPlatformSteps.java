@@ -1,11 +1,6 @@
 package com.platform.features.clinic;
 
 import com.platform.core.DomainScenarioState;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.OrganisationRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfileRepository;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceRepository;
 import io.cucumber.java.Before;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
@@ -71,7 +66,6 @@ public class ClinicPlatformSteps {
         userPayload.put("username", username);
         userPayload.put("fullName", fullName);
         userPayload.put("email", email);
-        userPayload.put("password", "SecurePassword123!");
         userPayload.put("role", role);
 
         Response response = state.requestAs("clinic_seed_admin", "ADMIN")

@@ -28,9 +28,9 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfilePort;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceLookupPort;
+import com.platform.features.clinic.ClinicEntities.ProviderProfile;
+import com.platform.features.clinic.ProviderProfilePort;
+import com.platform.features.clinic.ServiceLookupPort;
 import com.platform.features.journal.JournalFeature;
 import com.platform.features.journal.JournalFeature.JournalGitService;
 
@@ -51,7 +51,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Repository;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.CrossOrigin;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -77,6 +81,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -1015,6 +1022,7 @@ public final class AppointmentFeature {
     static class AppointmentService extends BaseService<Appointment, AppointmentDto> {
 
         private static final Logger log = LoggerFactory.getLogger(AppointmentService.class);
+        private static final UUID DEFAULT_BOOKING_LOCK_KEY = new UUID(0L, 0L);
 
         private final AppointmentRepository appointmentRepository;
         private final PlatformCacheService cacheService;
@@ -1023,9 +1031,11 @@ public final class AppointmentFeature {
         private final ProviderProfilePort providerProfileRepository;
         private final JournalGitService journalGitService;
         private final ServiceLookupPort serviceLookupPort;
+        private final TransactionTemplate transactionTemplate;
+        private final ConcurrentHashMap<UUID, ReentrantLock> therapistBookingLocks = new ConcurrentHashMap<>();
 
         AppointmentService(AppointmentRepository appointmentRepository) {
-            this(appointmentRepository, new PlatformCacheService(), new PlatformEventService(), new TimefoldBookingService(), null, null, null);
+            this(appointmentRepository, new PlatformCacheService(), new PlatformEventService(), new TimefoldBookingService(), null, null, null, null);
         }
 
         AppointmentService(
@@ -1033,7 +1043,7 @@ public final class AppointmentFeature {
                 PlatformCacheService cacheService,
                 PlatformEventService eventService
         ) {
-            this(appointmentRepository, cacheService, eventService, new TimefoldBookingService(), null, null, null);
+            this(appointmentRepository, cacheService, eventService, new TimefoldBookingService(), null, null, null, null);
         }
 
         AppointmentService(
@@ -1043,7 +1053,7 @@ public final class AppointmentFeature {
                 TimefoldBookingService timefoldBookingService,
                 ProviderProfilePort providerProfileRepository
         ) {
-            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, null, null);
+            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, null, null, null);
         }
 
         AppointmentService(
@@ -1054,7 +1064,19 @@ public final class AppointmentFeature {
                 ProviderProfilePort providerProfileRepository,
                 JournalGitService journalGitService
         ) {
-            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalGitService, null);
+            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalGitService, null, null);
+        }
+
+        AppointmentService(
+                AppointmentRepository appointmentRepository,
+                PlatformCacheService cacheService,
+                PlatformEventService eventService,
+                TimefoldBookingService timefoldBookingService,
+                ProviderProfilePort providerProfileRepository,
+                JournalGitService journalGitService,
+                ServiceLookupPort serviceLookupPort
+        ) {
+            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalGitService, serviceLookupPort, null);
         }
 
         @Autowired
@@ -1065,7 +1087,8 @@ public final class AppointmentFeature {
                 TimefoldBookingService timefoldBookingService,
                 @Autowired(required = false) ProviderProfilePort providerProfileRepository,
                 @Autowired(required = false) JournalGitService journalGitService,
-                @Autowired(required = false) ServiceLookupPort serviceLookupPort
+                @Autowired(required = false) ServiceLookupPort serviceLookupPort,
+                @Autowired(required = false) PlatformTransactionManager transactionManager
         ) {
             super(appointmentRepository);
             this.appointmentRepository = appointmentRepository;
@@ -1075,6 +1098,27 @@ public final class AppointmentFeature {
             this.providerProfileRepository = providerProfileRepository;
             this.journalGitService = journalGitService;
             this.serviceLookupPort = serviceLookupPort;
+            if (transactionManager != null) {
+                TransactionTemplate template = new TransactionTemplate(transactionManager);
+                template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                this.transactionTemplate = template;
+            } else {
+                this.transactionTemplate = null;
+            }
+        }
+
+        private <T> T executeWithBookingLock(UUID therapistUuid, Supplier<T> action) {
+            UUID lockKey = therapistUuid != null ? therapistUuid : DEFAULT_BOOKING_LOCK_KEY;
+            ReentrantLock lock = therapistBookingLocks.computeIfAbsent(lockKey, ignored -> new ReentrantLock(true));
+            lock.lock();
+            try {
+                if (transactionTemplate != null) {
+                    return transactionTemplate.execute(status -> action.get());
+                }
+                return action.get();
+            } finally {
+                lock.unlock();
+            }
         }
 
         @Override
@@ -1149,7 +1193,7 @@ public final class AppointmentFeature {
             }
             int duration = (serviceId != null && serviceLookupPort != null)
                     ? serviceLookupPort.findServiceById(serviceId)
-                            .map(com.platform.features.clinic.ClinicPlatformFeature.Service::getDurationMinutes)
+                            .map(com.platform.features.clinic.ClinicEntities.Service::getDurationMinutes)
                             .filter(d -> d > 0)
                             .orElse(fallbackMinutes)
                     : fallbackMinutes;
@@ -1176,14 +1220,16 @@ public final class AppointmentFeature {
         }
 
         @Override
-        @Transactional
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         public AppointmentDto create(AppointmentDto dto) {
-            validateBeforeCreate(dto);
-            return toDto(createAppointment(toEntity(dto)));
+            return executeWithBookingLock(dto.therapistUuid(), () -> {
+                validateBeforeCreate(dto);
+                return toDto(createAppointmentInternal(toEntity(dto)));
+            });
         }
 
         @Override
-        @Transactional
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         public AppointmentDto update(UUID id, AppointmentDto dto) {
             validateBeforeUpdate(id, dto);
             return toDto(rescheduleAppointment(id, toEntity(dto)));
@@ -1261,8 +1307,12 @@ public final class AppointmentFeature {
             );
         }
 
-        @Transactional
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         public Appointment createAppointment(Appointment appointment) {
+            return executeWithBookingLock(appointment.getTherapistUuid(), () -> createAppointmentInternal(appointment));
+        }
+
+        private Appointment createAppointmentInternal(Appointment appointment) {
             // Trin 1: Valider selv-booking samt kronologisk interval (eller udled sluttid fra ydelse)
             validateNoSelfBooking(appointment.getClientUuid(), appointment.getTherapistUuid());
             appointment.setEndTime(resolveEndTime(
@@ -1340,8 +1390,15 @@ public final class AppointmentFeature {
             return saved;
         }
 
-        @Transactional
+        @Transactional(propagation = Propagation.NOT_SUPPORTED)
         public Appointment rescheduleAppointment(UUID id, Appointment updated) {
+            UUID lockKey = updated.getTherapistUuid() != null
+                    ? updated.getTherapistUuid()
+                    : appointmentRepository.findById(id).map(Appointment::getTherapistUuid).orElse(null);
+            return executeWithBookingLock(lockKey, () -> rescheduleAppointmentInternal(id, updated));
+        }
+
+        private Appointment rescheduleAppointmentInternal(UUID id, Appointment updated) {
             Appointment existing = appointmentRepository.findById(id)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Appointment not found"));
 

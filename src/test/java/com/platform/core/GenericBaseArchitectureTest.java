@@ -10,18 +10,18 @@ import com.platform.core.BaseWebCore.BaseController;
 import com.platform.core.BaseWebCore.GlobalExceptionHandler;
 import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientProfileDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicPlatformFeature.ClientTherapistHandshakeDto;
-import com.platform.features.clinic.ClinicPlatformFeature.HandshakeRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.OnboardingRequestDto;
-import com.platform.features.clinic.ClinicPlatformFeature.Organisation;
-import com.platform.features.clinic.ClinicPlatformFeature.OrganisationDto;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfile;
-import com.platform.features.clinic.ClinicPlatformFeature.ProviderProfileDto;
-import com.platform.features.clinic.ClinicPlatformFeature.Service;
-import com.platform.features.clinic.ClinicPlatformFeature.ServiceDto;
+import com.platform.features.clinic.ClinicDtos.ClientProfileDto;
+import com.platform.features.clinic.ClinicDtos.ClientTherapistHandshakeDto;
+import com.platform.features.clinic.ClinicDtos.HandshakeRequestDto;
+import com.platform.features.clinic.ClinicDtos.OnboardingRequestDto;
+import com.platform.features.clinic.ClinicDtos.OrganisationDto;
+import com.platform.features.clinic.ClinicDtos.ProviderProfileDto;
+import com.platform.features.clinic.ClinicDtos.ServiceDto;
+import com.platform.features.clinic.ClinicEntities.ClientProfile;
+import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
+import com.platform.features.clinic.ClinicEntities.Organisation;
+import com.platform.features.clinic.ClinicEntities.ProviderProfile;
+import com.platform.features.clinic.ClinicEntities.Service;
 import com.platform.features.finance.FinanceFeature.FinancialVoucherDto;
 import com.platform.features.finance.FinanceFeature.InvoiceDto;
 import com.platform.features.finance.FinanceFeature.LedgerSummaryDto;
@@ -199,11 +199,11 @@ public class GenericBaseArchitectureTest {
         // 4. Verify all Repositories inherit from BaseRepository and are package-private
         List<String> repositories = List.of(
                 "com.platform.features.appointment.AppointmentFeature$AppointmentRepository",
-                "com.platform.features.clinic.ClinicPlatformFeature$ClientProfileRepository",
-                "com.platform.features.clinic.ClinicPlatformFeature$OrganisationRepository",
-                "com.platform.features.clinic.ClinicPlatformFeature$ProviderProfileRepository",
-                "com.platform.features.clinic.ClinicPlatformFeature$ServiceRepository",
-                "com.platform.features.clinic.ClinicPlatformFeature$HandshakeRepository",
+                "com.platform.features.clinic.ClientProfileRepository",
+                "com.platform.features.clinic.OrganisationRepository",
+                "com.platform.features.clinic.ProviderProfileRepository",
+                "com.platform.features.clinic.ServiceRepository",
+                "com.platform.features.clinic.HandshakeRepository",
                 "com.platform.features.user.UserFeature$UserRepository",
                 "com.platform.features.journal.JournalFeature$JournalEntryRepository",
                 "com.platform.features.journal.JournalFeature$TherapistClinicalNoteRepository",
@@ -213,6 +213,10 @@ public class GenericBaseArchitectureTest {
         );
         for (String fqcn : repositories) {
             Class<?> repoClass = Class.forName(fqcn);
+            if (!fqcn.endsWith("I18nDictionaryRepository")) {
+                Assertions.assertTrue(BaseRepository.class.isAssignableFrom(repoClass),
+                        repoClass.getSimpleName() + " must extend BaseRepository");
+            }
             Assertions.assertFalse(Modifier.isPublic(repoClass.getModifiers()),
                     repoClass.getSimpleName() + " must be package-private");
         }
@@ -220,7 +224,7 @@ public class GenericBaseArchitectureTest {
         // 5. Verify all JPA Services and Controllers inherit from BaseService/BaseController and are package-private
         List<String> services = List.of(
                 "com.platform.features.appointment.AppointmentFeature$AppointmentService",
-                "com.platform.features.clinic.ClinicPlatformFeature$ClinicPlatformService",
+                "com.platform.features.clinic.ClinicPlatformService",
                 "com.platform.features.user.UserFeature$UserService",
                 "com.platform.features.journal.JournalFeature$JournalService",
                 "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyService"
@@ -233,13 +237,17 @@ public class GenericBaseArchitectureTest {
                     serviceClass.getSimpleName() + " must be package-private");
         }
         Assertions.assertFalse(Modifier.isPublic(
+                Class.forName("com.platform.features.clinic.ClinicCatalogService").getModifiers()));
+        Assertions.assertFalse(Modifier.isPublic(
+                Class.forName("com.platform.features.clinic.ClinicOverviewService").getModifiers()));
+        Assertions.assertFalse(Modifier.isPublic(
                 Class.forName("com.platform.features.i18n.I18nFeature$I18nService").getModifiers()));
         Assertions.assertFalse(Modifier.isPublic(
                 Class.forName("com.platform.features.finance.FinanceFeature$FinanceService").getModifiers()));
 
         List<String> controllers = List.of(
                 "com.platform.features.appointment.AppointmentFeature$AppointmentController",
-                "com.platform.features.clinic.ClinicPlatformFeature$ClinicPlatformController",
+                "com.platform.features.clinic.ClinicPlatformController",
                 "com.platform.features.user.UserFeature$UserController",
                 "com.platform.features.journal.JournalFeature$JournalController",
                 "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyController"
@@ -396,7 +404,8 @@ public class GenericBaseArchitectureTest {
             mocked.verify(() -> org.springframework.boot.SpringApplication.run(com.platform.BackendApplication.class, args));
         }
 
-        com.platform.config.SecurityConfig customSecurity = new com.platform.config.SecurityConfig() {
+        String testSecret = "arch-test-bff-hmac-secret-key-32-bytes";
+        com.platform.config.SecurityConfig customSecurity = new com.platform.config.SecurityConfig(true, testSecret) {
             @Override
             public org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter jwtAuthenticationConverter() {
                 var conv = mock(org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter.class);
@@ -406,8 +415,16 @@ public class GenericBaseArchitectureTest {
         };
         org.springframework.web.filter.OncePerRequestFilter filter =
                 org.springframework.test.util.ReflectionTestUtils.invokeMethod(customSecurity, "bffSessionHeaderFilter");
+        String userUuid = UUID.randomUUID().toString();
+        String timestamp = String.valueOf(java.time.Instant.now().getEpochSecond());
+        String canonical = com.platform.config.SecurityConfig.buildCanonicalBffPayload(
+                userUuid, null, null, null, null, timestamp
+        );
+        String signature = com.platform.config.SecurityConfig.computeHmacSha256Hex(testSecret, canonical);
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/test");
-        req.addHeader("X-Auth-User-Uuid", UUID.randomUUID().toString());
+        req.addHeader(com.platform.config.SecurityConfig.HEADER_USER_UUID, userUuid);
+        req.addHeader(com.platform.config.SecurityConfig.HEADER_TIMESTAMP, timestamp);
+        req.addHeader(com.platform.config.SecurityConfig.HEADER_SIGNATURE, signature);
         org.springframework.mock.web.MockHttpServletResponse resp = new org.springframework.mock.web.MockHttpServletResponse();
         jakarta.servlet.FilterChain chain = mock(jakarta.servlet.FilterChain.class);
         org.springframework.security.core.context.SecurityContextHolder.clearContext();

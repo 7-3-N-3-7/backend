@@ -1,5 +1,11 @@
 package com.platform.config;
 
+import org.redisson.api.RMap;
+import org.redisson.api.RedissonClient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -10,42 +16,73 @@ import java.util.concurrent.atomic.AtomicInteger;
 @Service
 public class PlatformCacheService {
 
+    private static final Logger log = LoggerFactory.getLogger(PlatformCacheService.class);
+    public static final String REDIS_CACHE_MAP_NAME = "edujournal:platform:cache";
+
+    private final RedissonClient redissonClient;
+    private final RMap<String, Object> redisMap;
     private final Map<String, Object> localStore = new ConcurrentHashMap<>();
     private final AtomicInteger cacheHitCount = new AtomicInteger(0);
 
     public PlatformCacheService() {
+        this((RedissonClient) null);
+    }
+
+    @Autowired
+    public PlatformCacheService(ObjectProvider<RedissonClient> redissonClientProvider) {
+        this(redissonClientProvider != null ? redissonClientProvider.getIfAvailable() : null);
+    }
+
+    public PlatformCacheService(RedissonClient redissonClient) {
+        this.redissonClient = redissonClient;
+        this.redisMap = redissonClient != null ? redissonClient.getMap(REDIS_CACHE_MAP_NAME) : null;
+        if (this.redisMap != null) {
+            log.info("PlatformCacheService initialized with Redisson RMap '{}'", REDIS_CACHE_MAP_NAME);
+        } else {
+            log.info("PlatformCacheService initialized with local ConcurrentHashMap fallback");
+        }
+    }
+
+    public boolean isRedisBacked() {
+        return redisMap != null;
     }
 
     public boolean isConnected() {
-        return true;
+        return redissonClient == null || !redissonClient.isShutdown();
+    }
+
+    private Map<String, Object> backingStore() {
+        return redisMap != null ? redisMap : localStore;
     }
 
     public void put(String key, Object value) {
-        localStore.put(key, value);
+        backingStore().put(key, value);
     }
 
     @SuppressWarnings("unchecked")
     public <T> T get(String key) {
-        if (localStore.containsKey(key)) {
+        Object value = backingStore().get(key);
+        if (value != null) {
             cacheHitCount.incrementAndGet();
-            return (T) localStore.get(key);
+            return (T) value;
         }
         return null;
     }
 
     public boolean containsKey(String key) {
-        return localStore.containsKey(key);
+        return backingStore().containsKey(key);
     }
 
     public void evict(String key) {
-        localStore.remove(key);
+        backingStore().remove(key);
     }
 
     public void evictByPrefix(String prefix) {
-        Set<String> keys = Set.copyOf(localStore.keySet());
+        Map<String, Object> store = backingStore();
+        Set<String> keys = Set.copyOf(store.keySet());
         for (String k : keys) {
             if (k.startsWith(prefix)) {
-                evict(k);
+                store.remove(k);
             }
         }
     }
@@ -54,8 +91,12 @@ public class PlatformCacheService {
         return cacheHitCount.get();
     }
 
-    public void clearAll() {
-        localStore.clear();
+    public void clear() {
+        backingStore().clear();
         cacheHitCount.set(0);
+    }
+
+    public void clearAll() {
+        clear();
     }
 }

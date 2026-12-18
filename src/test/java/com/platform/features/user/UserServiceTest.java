@@ -14,15 +14,17 @@ import com.platform.features.user.UserFeature.UserProfileDto;
 import com.platform.features.user.UserFeature.UserRepository;
 import com.platform.features.user.UserFeature.UserService;
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -34,23 +36,28 @@ import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry
 import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UserServiceTest {
+
+    private static final String TEST_HMAC_SECRET = "unit-test-bff-hmac-secret-at-least-32-bytes";
 
     private UserRepository userRepository;
     private UserService userService;
@@ -61,16 +68,55 @@ class UserServiceTest {
         userRepository = mock(UserRepository.class);
         userService = new UserService(userRepository);
         userController = new UserController(userService);
+        SecurityContextHolder.clearContext();
+    }
+
+    @AfterEach
+    void tearDown() {
+        SecurityContextHolder.clearContext();
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private MockHttpServletRequest signedBffRequest(
+            String secret,
+            String userUuid,
+            String username,
+            String fullName,
+            String email,
+            String roles,
+            String timestamp
+    ) {
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/user/profile");
+        if (userUuid != null) req.addHeader(SecurityConfig.HEADER_USER_UUID, userUuid);
+        if (username != null) req.addHeader(SecurityConfig.HEADER_USERNAME, username);
+        if (fullName != null) req.addHeader(SecurityConfig.HEADER_FULL_NAME, fullName);
+        if (email != null) req.addHeader(SecurityConfig.HEADER_EMAIL, email);
+        if (roles != null) req.addHeader(SecurityConfig.HEADER_ROLES, roles);
+        if (timestamp != null) req.addHeader(SecurityConfig.HEADER_TIMESTAMP, timestamp);
+        String canonical = SecurityConfig.buildCanonicalBffPayload(userUuid, username, fullName, email, roles, timestamp);
+        String signature = SecurityConfig.computeHmacSha256Hex(secret, canonical);
+        req.addHeader(SecurityConfig.HEADER_SIGNATURE, signature);
+        return req;
     }
 
     @Test
-    void createUser_ShouldReturnCreatedUser_WhenUsernameIsUniqueAndRoleIsValid() {
+    void userEntityAndUserDtoMustNotContainPasswordField() {
+        boolean entityHasPassword = Arrays.stream(UserEntity.class.getDeclaredFields())
+                .anyMatch(f -> f.getName().toLowerCase().contains("password"));
+        boolean dtoHasPassword = Arrays.stream(UserDto.class.getRecordComponents())
+                .anyMatch(c -> c.getName().toLowerCase().contains("password"));
+        assertFalse(entityHasPassword, "UserEntity must not store passwords (CWE-256)");
+        assertFalse(dtoHasPassword, "UserDto must not carry passwords (CWE-256)");
+    }
+
+    @Test
+    void createUser_ShouldReturnCreatedUser_WhenAdminCreatesUniqueUserWithValidRole() {
         UUID id = UUID.randomUUID();
-        UserDto request = new UserDto("newclient", "securepassword", "CLIENT");
+        UserDto request = new UserDto("newclient", "CLIENT");
 
         when(userRepository.existsByUsername("newclient")).thenReturn(false);
 
-        UserEntity savedEntity = new UserEntity(id, "newclient", "securepassword", "CLIENT");
+        UserEntity savedEntity = new UserEntity(id, "newclient", "CLIENT");
         when(userRepository.save(any(UserEntity.class))).thenReturn(savedEntity);
 
         UserDto response = userService.createUser(request);
@@ -81,23 +127,54 @@ class UserServiceTest {
         assertEquals("CLIENT", response.getRole());
         verify(userRepository).save(any(UserEntity.class));
 
-        // Controller create endpoint
-        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest("POST", "/api/users")));
-        try {
-            ResponseEntity<UserDto> ctrlResp = userController.create(request);
-            assertEquals(HttpStatus.CREATED, ctrlResp.getStatusCode());
-            assertEquals("newclient", ctrlResp.getBody().getUsername());
-            assertEquals("securepassword", ctrlResp.getBody().getPassword());
-            assertEquals("CLIENT", ctrlResp.getBody().getRole());
-            assertEquals(id, ctrlResp.getBody().getId());
-        } finally {
-            RequestContextHolder.resetRequestAttributes();
-        }
+        // Controller create endpoint requires ADMIN role
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("admin", "n/a", List.of(new SimpleGrantedAuthority("ROLE_ADMIN")))
+        );
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(new MockHttpServletRequest("POST", "/api/v1/users")));
+        ResponseEntity<UserDto> ctrlResp = userController.create(request);
+        assertEquals(HttpStatus.CREATED, ctrlResp.getStatusCode());
+        assertEquals("newclient", ctrlResp.getBody().getUsername());
+        assertEquals("CLIENT", ctrlResp.getBody().getRole());
+        assertEquals(id, ctrlResp.getBody().getId());
+    }
+
+    @Test
+    void createUser_ViaController_ShouldReturn403_WhenCallerIsClientProviderOrUnauthenticated() {
+        UserDto request = new UserDto("blockeduser", "CLIENT");
+
+        // 1. CLIENT role -> 403 Forbidden
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("client1", "n/a", List.of(new SimpleGrantedAuthority("ROLE_CLIENT")))
+        );
+        DomainException clientEx = assertThrows(DomainException.class, () -> userController.create(request));
+        assertEquals(403, clientEx.getStatus());
+
+        // 2. PROVIDER / THERAPIST role -> 403 Forbidden
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("provider1", "n/a", List.of(new SimpleGrantedAuthority("ROLE_PROVIDER")))
+        );
+        DomainException providerEx = assertThrows(DomainException.class, () -> userController.create(request));
+        assertEquals(403, providerEx.getStatus());
+
+        // 3. Null authentication -> 403 Forbidden
+        SecurityContextHolder.clearContext();
+        DomainException nullAuthEx = assertThrows(DomainException.class, () -> userController.create(request));
+        assertEquals(403, nullAuthEx.getStatus());
+
+        // 4. Auth with null authorities -> 403 Forbidden
+        Authentication nullAuthoritiesAuth = mock(Authentication.class);
+        when(nullAuthoritiesAuth.getAuthorities()).thenReturn(null);
+        SecurityContextHolder.getContext().setAuthentication(nullAuthoritiesAuth);
+        DomainException nullAuthzEx = assertThrows(DomainException.class, () -> userController.create(request));
+        assertEquals(403, nullAuthzEx.getStatus());
+
+        verify(userRepository, never()).save(any(UserEntity.class));
     }
 
     @Test
     void createUser_ShouldThrowDomainException_WhenUsernameAlreadyExists() {
-        UserDto request = new UserDto("existinguser", "securepassword", "CLIENT");
+        UserDto request = new UserDto("existinguser", "CLIENT");
         when(userRepository.existsByUsername("existinguser")).thenReturn(true);
 
         DomainException exception = assertThrows(DomainException.class, () -> userService.createUser(request));
@@ -108,12 +185,12 @@ class UserServiceTest {
 
     @Test
     void createUser_ShouldThrowDomainException_WhenRoleIsInvalidOrNull() {
-        UserDto invalidRoleReq = new UserDto("user1", "secure", "INVALID_ROLE");
+        UserDto invalidRoleReq = new UserDto("user1", "INVALID_ROLE");
         DomainException exception = assertThrows(DomainException.class, () -> userService.createUser(invalidRoleReq));
         assertEquals(400, exception.getStatus());
         assertEquals("invalid role", exception.getMessage());
 
-        UserDto nullRoleReq = new UserDto("user1", "secure", null);
+        UserDto nullRoleReq = new UserDto("user1", null);
         assertThrows(DomainException.class, () -> userService.createUser(nullRoleReq));
         verify(userRepository, never()).save(any(UserEntity.class));
     }
@@ -124,11 +201,9 @@ class UserServiceTest {
         UserEntity entity = new UserEntity();
         entity.setId(userId);
         entity.setUsername("u1");
-        entity.setPassword("p1");
         entity.setRole("ADMIN");
         assertEquals(userId, entity.getId());
         assertEquals("u1", entity.getUsername());
-        assertEquals("p1", entity.getPassword());
         assertEquals("ADMIN", entity.getRole());
 
         when(userRepository.findById(userId)).thenReturn(Optional.of(entity));
@@ -138,7 +213,7 @@ class UserServiceTest {
 
         assertEquals(HttpStatus.OK, userController.getById(userId).getStatusCode());
         assertEquals(HttpStatus.OK, userController.getAll().getStatusCode());
-        assertEquals(HttpStatus.OK, userController.update(userId, new UserDto(userId, "u2", "p2", "THERAPIST")).getStatusCode());
+        assertEquals(HttpStatus.OK, userController.update(userId, new UserDto(userId, "u2", "THERAPIST")).getStatusCode());
         assertEquals(HttpStatus.NO_CONTENT, userController.delete(userId).getStatusCode());
 
         // ProfileController, PublicHealthController, SecureDataController
@@ -223,10 +298,11 @@ class UserServiceTest {
         assertNotNull(secure.data());
 
         // SecurityConfig direct unit coverage
-        SecurityConfig secCfg = new SecurityConfig();
-        assertNotNull(secCfg.passwordEncoder());
+        SecurityConfig defaultSecCfg = new SecurityConfig();
+        assertNotNull(defaultSecCfg.passwordEncoder());
         SecurityConfig disabledSecCfg = new SecurityConfig(false);
         assertNotNull(disabledSecCfg.passwordEncoder());
+        SecurityConfig secCfg = new SecurityConfig(true, TEST_HMAC_SECRET);
         ResourceHandlerRegistry resRegistry = mock(ResourceHandlerRegistry.class);
         ResourceHandlerRegistration resReg = mock(ResourceHandlerRegistration.class);
         when(resRegistry.addResourceHandler(anyString())).thenReturn(resReg);
@@ -235,54 +311,145 @@ class UserServiceTest {
         ViewControllerRegistry viewRegistry = mock(ViewControllerRegistry.class);
         secCfg.addViewControllers(viewRegistry);
 
-        Assertions.assertTrue(secCfg.jwtAuthenticationConverter().convert(nullRealmJwt).getAuthorities().isEmpty());
-        Assertions.assertTrue(secCfg.jwtAuthenticationConverter().convert(nonListRolesJwt).getAuthorities().isEmpty());
-        Assertions.assertFalse(secCfg.jwtAuthenticationConverter().convert(fullJwt).getAuthorities().isEmpty());
-        Assertions.assertFalse(secCfg.jwtAuthenticationConverter().convert(plainRoleJwt).getAuthorities().isEmpty());
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(nullRealmJwt).getAuthorities().isEmpty());
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(nonListRolesJwt).getAuthorities().isEmpty());
+        assertFalse(secCfg.jwtAuthenticationConverter().convert(fullJwt).getAuthorities().isEmpty());
+        assertFalse(secCfg.jwtAuthenticationConverter().convert(plainRoleJwt).getAuthorities().isEmpty());
 
         OncePerRequestFilter bffFilter = ReflectionTestUtils.invokeMethod(secCfg, "bffSessionHeaderFilter");
         Boolean shouldNotFilterErr = ReflectionTestUtils.invokeMethod(bffFilter, "shouldNotFilterErrorDispatch");
-        Assertions.assertFalse(shouldNotFilterErr);
+        assertFalse(shouldNotFilterErr);
 
-        HttpServletRequest mockReq = mock(HttpServletRequest.class);
-        HttpServletResponse mockResp = mock(HttpServletResponse.class);
-        FilterChain mockChain = mock(FilterChain.class);
-
-        // 1. Existing auth in context
+        // 1. Existing auth in context passes through unchanged
+        FilterChain existingAuthChain = mock(FilterChain.class);
         SecurityContextHolder.getContext().setAuthentication(fullAuth);
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
+        bffFilter.doFilter(new MockHttpServletRequest("GET", "/api/v1/user/profile"), new MockHttpServletResponse(), existingAuthChain);
+        verify(existingAuthChain).doFilter(any(), any());
 
-        // 2. Null header
+        // 2. No X-Auth-* headers passes through unauthenticated
         SecurityContextHolder.clearContext();
-        when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn(null);
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
+        FilterChain noHeaderChain = mock(FilterChain.class);
+        bffFilter.doFilter(new MockHttpServletRequest("GET", "/api/v1/public/health"), new MockHttpServletResponse(), noHeaderChain);
+        verify(noHeaderChain).doFilter(any(), any());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
 
-        // 3. Blank header
-        when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn("   ");
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
+        // 3. Valid HMAC-SHA256 with full headers authenticates
+        SecurityContextHolder.clearContext();
+        String nowTs = String.valueOf(Instant.now().getEpochSecond());
+        MockHttpServletRequest fullReq = signedBffRequest(
+                TEST_HMAC_SECRET, userId.toString(), "anders", "Anders Sand", "anders@mail.com", "client, ,therapist", nowTs
+        );
+        MockHttpServletResponse fullResp = new MockHttpServletResponse();
+        FilterChain fullChain = mock(FilterChain.class);
+        bffFilter.doFilter(fullReq, fullResp, fullChain);
+        verify(fullChain).doFilter(fullReq, fullResp);
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
 
-        // 4. Full headers
+        // 4. Valid HMAC-SHA256 with minimal headers (null username, fullName, email, roles)
         SecurityContextHolder.clearContext();
-        when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn(userId.toString());
-        when(mockReq.getHeader("X-Auth-Username")).thenReturn("anders");
-        when(mockReq.getHeader("X-Auth-Full-Name")).thenReturn("Anders Sand");
-        when(mockReq.getHeader("X-Auth-Email")).thenReturn("anders@mail.com");
-        when(mockReq.getHeader("X-Auth-Roles")).thenReturn("client, ,therapist");
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
+        MockHttpServletRequest minReq = signedBffRequest(TEST_HMAC_SECRET, userId.toString(), null, null, null, null, nowTs);
+        MockHttpServletResponse minResp = new MockHttpServletResponse();
+        FilterChain minChain = mock(FilterChain.class);
+        bffFilter.doFilter(minReq, minResp, minChain);
+        verify(minChain).doFilter(minReq, minResp);
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
 
-        // 5. Minimal headers (null username, fullName, email, roles)
+        // 5. Valid HMAC-SHA256 with username present, fullName null, blank roles
         SecurityContextHolder.clearContext();
-        reset(mockReq);
-        when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn(userId.toString());
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
+        MockHttpServletRequest blankRolesReq = signedBffRequest(TEST_HMAC_SECRET, userId.toString(), "anders", null, null, "   ", nowTs);
+        MockHttpServletResponse blankRolesResp = new MockHttpServletResponse();
+        FilterChain blankRolesChain = mock(FilterChain.class);
+        bffFilter.doFilter(blankRolesReq, blankRolesResp, blankRolesChain);
+        verify(blankRolesChain).doFilter(blankRolesReq, blankRolesResp);
+        assertNotNull(SecurityContextHolder.getContext().getAuthentication());
+    }
 
-        // 6. Username present, fullName null, blank roles
-        SecurityContextHolder.clearContext();
-        reset(mockReq);
-        when(mockReq.getHeader("X-Auth-User-Uuid")).thenReturn(userId.toString());
-        when(mockReq.getHeader("X-Auth-Username")).thenReturn("anders");
-        when(mockReq.getHeader("X-Auth-Roles")).thenReturn("   ");
-        bffFilter.doFilter(mockReq, mockResp, mockChain);
-        SecurityContextHolder.clearContext();
+    @Test
+    void bffSessionHeaderFilter_ShouldRejectUnsignedForgedExpiredAndEmptySecretRequestsWith401() throws Exception {
+        UUID userId = UUID.randomUUID();
+        String nowTs = String.valueOf(Instant.now().getEpochSecond());
+        SecurityConfig secCfg = new SecurityConfig(true, TEST_HMAC_SECRET);
+        OncePerRequestFilter bffFilter = ReflectionTestUtils.invokeMethod(secCfg, "bffSessionHeaderFilter");
+
+        // (a) Unsigned X-Auth-* headers -> 401 RFC 7807, chain NOT called
+        MockHttpServletRequest unsignedReq = new MockHttpServletRequest("GET", "/api/v1/user/profile");
+        unsignedReq.addHeader(SecurityConfig.HEADER_USER_UUID, userId.toString());
+        unsignedReq.addHeader(SecurityConfig.HEADER_ROLES, "admin");
+        MockHttpServletResponse unsignedResp = new MockHttpServletResponse();
+        FilterChain unsignedChain = mock(FilterChain.class);
+        bffFilter.doFilter(unsignedReq, unsignedResp, unsignedChain);
+        assertEquals(401, unsignedResp.getStatus());
+        assertEquals("application/problem+json;charset=UTF-8", unsignedResp.getContentType());
+        assertTrue(unsignedResp.getContentAsString().contains("\"UNAUTHORIZED\""));
+        verify(unsignedChain, never()).doFilter(any(), any());
+        assertNull(SecurityContextHolder.getContext().getAuthentication());
+
+        // (b) Forged signature -> 401
+        MockHttpServletRequest forgedReq = signedBffRequest(
+                "wrong-secret-key", userId.toString(), "attacker", "Attacker", "a@evil.com", "admin", nowTs
+        );
+        MockHttpServletResponse forgedResp = new MockHttpServletResponse();
+        FilterChain forgedChain = mock(FilterChain.class);
+        bffFilter.doFilter(forgedReq, forgedResp, forgedChain);
+        assertEquals(401, forgedResp.getStatus());
+        verify(forgedChain, never()).doFilter(any(), any());
+
+        // (c) Expired timestamp (> 300s skew) -> 401
+        String expiredTs = String.valueOf(Instant.now().getEpochSecond() - 301);
+        MockHttpServletRequest expiredReq = signedBffRequest(
+                TEST_HMAC_SECRET, userId.toString(), "anders", "Anders", "anders@mail.com", "client", expiredTs
+        );
+        MockHttpServletResponse expiredResp = new MockHttpServletResponse();
+        FilterChain expiredChain = mock(FilterChain.class);
+        bffFilter.doFilter(expiredReq, expiredResp, expiredChain);
+        assertEquals(401, expiredResp.getStatus());
+        verify(expiredChain, never()).doFilter(any(), any());
+
+        // (c2) Non-numeric timestamp -> 401
+        MockHttpServletRequest badTsReq = signedBffRequest(
+                TEST_HMAC_SECRET, userId.toString(), "anders", null, null, "client", "not-a-timestamp"
+        );
+        MockHttpServletResponse badTsResp = new MockHttpServletResponse();
+        FilterChain badTsChain = mock(FilterChain.class);
+        bffFilter.doFilter(badTsReq, badTsResp, badTsChain);
+        assertEquals(401, badTsResp.getStatus());
+        verify(badTsChain, never()).doFilter(any(), any());
+
+        // (c3) Missing/blank userUuid or missing timestamp -> 401
+        MockHttpServletRequest blankUuidReq = new MockHttpServletRequest("GET", "/api/v1/user/profile");
+        blankUuidReq.addHeader(SecurityConfig.HEADER_USER_UUID, "   ");
+        blankUuidReq.addHeader(SecurityConfig.HEADER_SIGNATURE, "deadbeef");
+        blankUuidReq.addHeader(SecurityConfig.HEADER_TIMESTAMP, nowTs);
+        MockHttpServletResponse blankUuidResp = new MockHttpServletResponse();
+        FilterChain blankUuidChain = mock(FilterChain.class);
+        bffFilter.doFilter(blankUuidReq, blankUuidResp, blankUuidChain);
+        assertEquals(401, blankUuidResp.getStatus());
+        verify(blankUuidChain, never()).doFilter(any(), any());
+
+        MockHttpServletRequest missingTsReq = new MockHttpServletRequest("GET", "/api/v1/user/profile");
+        missingTsReq.addHeader(SecurityConfig.HEADER_USER_UUID, userId.toString());
+        missingTsReq.addHeader(SecurityConfig.HEADER_SIGNATURE, "deadbeef");
+        MockHttpServletResponse missingTsResp = new MockHttpServletResponse();
+        FilterChain missingTsChain = mock(FilterChain.class);
+        bffFilter.doFilter(missingTsReq, missingTsResp, missingTsChain);
+        assertEquals(401, missingTsResp.getStatus());
+        verify(missingTsChain, never()).doFilter(any(), any());
+
+        // (d) Empty/null HMAC secret configured -> 401 even if request is signed
+        SecurityConfig emptySecretCfg = new SecurityConfig(true, "   ");
+        OncePerRequestFilter emptySecretFilter = ReflectionTestUtils.invokeMethod(emptySecretCfg, "bffSessionHeaderFilter");
+        MockHttpServletRequest validSignedReq = signedBffRequest(
+                TEST_HMAC_SECRET, userId.toString(), "anders", "Anders", "anders@mail.com", "client", nowTs
+        );
+        MockHttpServletResponse emptySecretResp = new MockHttpServletResponse();
+        FilterChain emptySecretChain = mock(FilterChain.class);
+        emptySecretFilter.doFilter(validSignedReq, emptySecretResp, emptySecretChain);
+        assertEquals(401, emptySecretResp.getStatus());
+        verify(emptySecretChain, never()).doFilter(any(), any());
+
+        // (e) Invalid HMAC algorithm error handling coverage
+        assertThrows(IllegalStateException.class, () ->
+                ReflectionTestUtils.invokeMethod(SecurityConfig.class, "computeHmacHex", "INVALID-ALG", TEST_HMAC_SECRET, "payload")
+        );
     }
 }

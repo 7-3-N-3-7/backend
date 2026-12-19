@@ -4,18 +4,6 @@ import com.platform.core.BaseDomainCore.BaseRepository;
 import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
-import com.platform.features.appointment.AppointmentFeature.Appointment;
-import com.platform.features.clinic.ClinicEntities.ClientProfile;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicEntities.Organisation;
-import com.platform.features.clinic.ClinicEntities.ProviderProfile;
-import com.platform.features.clinic.ClinicEntities.Service;
-import com.platform.features.i18n.I18nFeature.I18nDictionary;
-import com.platform.features.journal.JournalFeature.JournalEntry;
-import com.platform.features.journal.JournalFeature.TherapistClinicalNote;
-import com.platform.features.journal.JournalFeature.TherapistNote;
-import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
-import com.platform.features.user.UserFeature.UserEntity;
 import io.cucumber.datatable.DataTable;
 import io.cucumber.java.en.And;
 import io.cucumber.java.en.Then;
@@ -47,23 +35,24 @@ public class GenericBaseArchitectureSteps {
     }
 
     private Class<?> resolveDomainEntity(String simpleName) {
-        Map<String, Class<?>> entities = Map.ofEntries(
-                Map.entry("Appointment", Appointment.class),
-                Map.entry("Organisation", Organisation.class),
-                Map.entry("ClientProfile", ClientProfile.class),
-                Map.entry("ProviderProfile", ProviderProfile.class),
-                Map.entry("Service", Service.class),
-                Map.entry("ClientTherapistHandshake", ClientTherapistHandshake.class),
-                Map.entry("UserEntity", UserEntity.class),
-                Map.entry("JournalEntry", JournalEntry.class),
-                Map.entry("TherapistClinicalNote", TherapistClinicalNote.class),
-                Map.entry("TherapistNote", TherapistNote.class),
-                Map.entry("PsychotraumatologyTest", PsychotraumatologyTest.class),
-                Map.entry("I18nDictionary", I18nDictionary.class)
+        Map<String, String> entities = Map.ofEntries(
+                Map.entry("Appointment", "com.platform.features.appointment.AppointmentFeature$Appointment"),
+                Map.entry("Organisation", "com.platform.features.clinic.ClinicEntities$Organisation"),
+                Map.entry("ClientProfile", "com.platform.features.clinic.ClinicEntities$ClientProfile"),
+                Map.entry("ProviderProfile", "com.platform.features.clinic.ClinicEntities$ProviderProfile"),
+                Map.entry("Service", "com.platform.features.clinic.ClinicEntities$Service"),
+                Map.entry("ClientTherapistHandshake", "com.platform.features.clinic.ClinicEntities$ClientTherapistHandshake"),
+                Map.entry("UserEntity", "com.platform.features.user.UserFeature$UserEntity"),
+                Map.entry("JournalEntry", "com.platform.features.journal.JournalFeature$JournalEntry"),
+                Map.entry("TherapistClinicalNote", "com.platform.features.journal.JournalFeature$TherapistClinicalNote"),
+                Map.entry("TherapistNote", "com.platform.features.journal.JournalFeature$TherapistNote"),
+                Map.entry("PsychotraumatologyTest", "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyTest"),
+                Map.entry("I18nDictionary", "com.platform.features.i18n.I18nFeature$I18nDictionary"),
+                Map.entry("ManagementKpi", "com.platform.features.management.ManagementFeature$ManagementKpi")
         );
-        Class<?> clazz = entities.get(simpleName);
-        Assertions.assertNotNull(clazz, "Unknown domain entity: " + simpleName);
-        return clazz;
+        String fqcn = entities.get(simpleName);
+        Assertions.assertNotNull(fqcn, "Unknown domain entity: " + simpleName);
+        return resolveClassOrFail(fqcn);
     }
 
     private Class<?> resolveDomainRepository(String simpleName) {
@@ -123,9 +112,9 @@ public class GenericBaseArchitectureSteps {
                             Identifiable.class.isAssignableFrom(entityClass),
                             className + " must implement Identifiable"
                     );
-                    Assertions.assertTrue(
+                    Assertions.assertFalse(
                             Modifier.isPublic(entityClass.getModifiers()),
-                            className + " must be public"
+                            className + " must be package-private"
                     );
                 }
                 case "repository" -> {

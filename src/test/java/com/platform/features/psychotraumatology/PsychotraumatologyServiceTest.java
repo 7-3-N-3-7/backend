@@ -1,8 +1,8 @@
 package com.platform.features.psychotraumatology;
 
 import com.platform.core.BaseDomainCore.DomainException;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.HandshakePort;
+import com.platform.features.clinic.HandshakePort.HandshakeSnapshot;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyController;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyService;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
@@ -171,7 +171,10 @@ public class PsychotraumatologyServiceTest {
 
         // Matching callerUuid returns 200 OK
         Mockito.when(pclRepo.findByClientUuid(clientUuid)).thenReturn(List.of(pcl));
+        Mockito.when(pclRepo.findSnapshotsByClientUuid(clientUuid)).thenCallRealMethod();
         Assertions.assertEquals(1, pclController.getTestsByClient(clientUuid, ownerAuth).getBody().size());
+        Assertions.assertEquals(1, pclRepo.findSnapshotsByClientUuid(clientUuid).size());
+        Assertions.assertEquals(40, pclRepo.findSnapshotsByClientUuid(clientUuid).get(0).score());
     }
 
     @Test
@@ -222,8 +225,8 @@ public class PsychotraumatologyServiceTest {
         Assertions.assertEquals(403, clientGetOtherEx.getStatus());
 
         // 3. Therapist with ACTIVE handshake WITHOUT NO_PCL5_SCORES -> GET 200 OK & POST 200 OK
-        ClientTherapistHandshake activeHs = new ClientTherapistHandshake(clientBUuid, "Client B", therapistUuid, "Dr. T", "Clinic", "ACTIVE");
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, therapistUuid))
+        HandshakeSnapshot activeHs = new HandshakeSnapshot(UUID.randomUUID(), clientBUuid, therapistUuid, "ACTIVE", true, null, null, List.of(), List.of(), Map.of());
+        Mockito.when(handshakePort.findHandshake(clientBUuid, therapistUuid))
                 .thenReturn(Optional.of(activeHs));
 
         ResponseEntity<List<PsychotraumatologyTestDto>> therapistGetResp = controller.getTestsByClient(clientBUuid, therapistAuth);
@@ -234,13 +237,13 @@ public class PsychotraumatologyServiceTest {
         Assertions.assertEquals(HttpStatus.OK, controller.create(testForClientB).getStatusCode());
 
         // 3b. PROVIDER role (no authorities, role in realm_access) with ACTIVE handshake -> 200 OK
-        ClientTherapistHandshake providerActiveHs = new ClientTherapistHandshake(clientBUuid, "Client B", providerUuid, "Dr. P", "Clinic", "ACTIVE");
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, providerUuid))
+        HandshakeSnapshot providerActiveHs = new HandshakeSnapshot(UUID.randomUUID(), clientBUuid, providerUuid, "ACTIVE", true, null, null, List.of(), List.of(), Map.of());
+        Mockito.when(handshakePort.findHandshake(clientBUuid, providerUuid))
                 .thenReturn(Optional.of(providerActiveHs));
         Assertions.assertEquals(HttpStatus.OK, controller.getTestsByClient(clientBUuid, providerAuth).getStatusCode());
 
         // 4. Therapist WITHOUT handshake -> GET 403 & POST 403
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, therapistUuid))
+        Mockito.when(handshakePort.findHandshake(clientBUuid, therapistUuid))
                 .thenReturn(Optional.empty());
         Assertions.assertEquals(403, Assertions.assertThrows(DomainException.class,
                 () -> controller.getTestsByClient(clientBUuid, therapistAuth)).getStatus());
@@ -248,25 +251,23 @@ public class PsychotraumatologyServiceTest {
                 () -> controller.create(testForClientB)).getStatus());
 
         // 4b. Therapist with REVOKED or expired handshake -> GET 403 & POST 403
-        ClientTherapistHandshake revokedHs = new ClientTherapistHandshake(clientBUuid, "Client B", therapistUuid, "Dr. T", "Clinic", "REVOKED");
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, therapistUuid))
+        HandshakeSnapshot revokedHs = new HandshakeSnapshot(UUID.randomUUID(), clientBUuid, therapistUuid, "REVOKED", false, null, null, List.of(), List.of(), Map.of());
+        Mockito.when(handshakePort.findHandshake(clientBUuid, therapistUuid))
                 .thenReturn(Optional.of(revokedHs));
         Assertions.assertEquals(403, Assertions.assertThrows(DomainException.class,
                 () -> controller.getTestsByClient(clientBUuid, therapistAuth)).getStatus());
         Assertions.assertEquals(403, Assertions.assertThrows(DomainException.class,
                 () -> controller.create(testForClientB)).getStatus());
 
-        ClientTherapistHandshake expiredHs = new ClientTherapistHandshake(clientBUuid, "Client B", therapistUuid, "Dr. T", "Clinic", "ACTIVE");
-        expiredHs.setValidTo(LocalDate.now().minusDays(1));
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, therapistUuid))
+        HandshakeSnapshot expiredHs = new HandshakeSnapshot(UUID.randomUUID(), clientBUuid, therapistUuid, "ACTIVE", false, null, null, List.of(), List.of(), Map.of());
+        Mockito.when(handshakePort.findHandshake(clientBUuid, therapistUuid))
                 .thenReturn(Optional.of(expiredHs));
         Assertions.assertEquals(403, Assertions.assertThrows(DomainException.class,
                 () -> controller.getTestsByClient(clientBUuid, therapistAuth)).getStatus());
 
         // 5. Therapist with ACTIVE handshake WITH NO_PCL5_SCORES restriction -> GET 403 Forbidden
-        ClientTherapistHandshake restrictedHs = new ClientTherapistHandshake(clientBUuid, "Client B", therapistUuid, "Dr. T", "Clinic", "ACTIVE");
-        restrictedHs.setCustomRestrictions("NO_MOOD_SCORES,NO_PCL5_SCORES");
-        Mockito.when(handshakePort.findByClientUuidAndTherapistUuid(clientBUuid, therapistUuid))
+        HandshakeSnapshot restrictedHs = new HandshakeSnapshot(UUID.randomUUID(), clientBUuid, therapistUuid, "ACTIVE", true, null, null, List.of(), List.of("NO_MOOD_SCORES", "NO_PCL5_SCORES"), Map.of());
+        Mockito.when(handshakePort.findHandshake(clientBUuid, therapistUuid))
                 .thenReturn(Optional.of(restrictedHs));
         DomainException restrictedEx = Assertions.assertThrows(DomainException.class,
                 () -> controller.getTestsByClient(clientBUuid, therapistAuth));

@@ -1,7 +1,7 @@
 package com.platform.features.clinic;
 
-import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
+import com.platform.features.appointment.AppointmentFeature.AppointmentSnapshot;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewAppointmentDto;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewDto;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewHandshakeDto;
@@ -18,11 +18,11 @@ import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.ClinicEntities.Organisation;
 import com.platform.features.clinic.ClinicEntities.ProviderProfile;
 import com.platform.features.clinic.ClinicEntities.Service;
-import com.platform.features.journal.JournalFeature.JournalEntry;
 import com.platform.features.journal.JournalFeature.JournalEntryDto;
+import com.platform.features.journal.JournalFeature.JournalEntrySnapshot;
 import com.platform.features.journal.JournalFeature.JournalPort;
+import com.platform.features.psychotraumatology.PsychotraumatologyFeature.Pcl5TestSnapshot;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
-import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTestDto;
 
 import java.util.ArrayList;
@@ -101,15 +101,15 @@ class ClinicOverviewService {
                 .filter(s -> s.getId() != null)
                 .collect(Collectors.toMap(Service::getId, s -> s, (a, b) -> a));
 
-        List<Appointment> rawAppointments = appointmentRepository != null
-                ? appointmentRepository.findByClientUuid(clientUuid)
+        List<AppointmentSnapshot> rawAppointments = appointmentRepository != null
+                ? appointmentRepository.findSnapshotsByClientUuid(clientUuid)
                 : List.of();
 
         List<ClientOverviewAppointmentDto> enrichedAppointments = new ArrayList<>();
-        for (Appointment apt : rawAppointments) {
-            ProviderProfile tp = providerByUserUuid.get(apt.getTherapistUuid());
-            Service srv = apt.getServiceId() != null ? serviceById.get(apt.getServiceId()) : null;
-            String effectiveLocation = apt.getLocation();
+        for (AppointmentSnapshot apt : rawAppointments) {
+            ProviderProfile tp = providerByUserUuid.get(apt.therapistUuid());
+            Service srv = apt.serviceId() != null ? serviceById.get(apt.serviceId()) : null;
+            String effectiveLocation = apt.location();
             if (effectiveLocation == null || effectiveLocation.isBlank()) {
                 effectiveLocation = srv != null ? srv.getLocation() : null;
             }
@@ -123,24 +123,24 @@ class ClinicOverviewService {
                 }
             }
             enrichedAppointments.add(new ClientOverviewAppointmentDto(
-                    apt.getId(),
-                    apt.getClientUuid(),
-                    apt.getTherapistUuid(),
+                    apt.id(),
+                    apt.clientUuid(),
+                    apt.therapistUuid(),
                     tp != null ? tp.getDisplayName() : null,
                     tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getName() : null,
                     tp != null && tp.getOrganisation() != null ? tp.getOrganisation().getCvrNumber() : null,
-                    apt.getServiceId(),
-                    srv != null ? srv.getName() : apt.getTitle(),
+                    apt.serviceId(),
+                    srv != null ? srv.getName() : apt.title(),
                     srv != null ? srv.getPrice() : null,
                     srv != null ? srv.getCurrency() : (tp != null ? tp.getCurrency() : "DKK"),
                     effectiveLocation,
                     videoMeetingUrl,
-                    apt.getStartTime(),
-                    apt.getEndTime(),
-                    apt.getTitle(),
-                    apt.getStatus(),
-                    apt.getGitCommitHash(),
-                    apt.getJournalEntryId()
+                    apt.startTime(),
+                    apt.endTime(),
+                    apt.title(),
+                    apt.status(),
+                    apt.gitCommitHash(),
+                    apt.journalEntryId()
             ));
         }
 
@@ -170,38 +170,38 @@ class ClinicOverviewService {
             ));
         }
 
-        List<JournalEntry> journals = journalEntryRepository != null
-                ? journalEntryRepository.findByClientUuidOrderByTimestampDesc(clientUuid)
+        List<JournalEntrySnapshot> journals = journalEntryRepository != null
+                ? journalEntryRepository.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid)
                 : List.of();
         List<JournalEntryDto> journalDtos = journals.stream()
                 .map(e -> new JournalEntryDto(
-                        e.getId(),
-                        e.getTitle(),
-                        e.getContent(),
-                        e.getMoodRating(),
-                        e.getSharedWithTherapists(),
-                        e.getSharedTherapistUuids(),
-                        e.getClientUuid(),
-                        e.getAppointmentId(),
-                        e.getGitBranch(),
-                        e.getTimestamp(),
-                        e.getGitCommitHash()
+                        e.id(),
+                        e.title(),
+                        e.content(),
+                        e.moodRating(),
+                        e.sharedWithTherapists(),
+                        e.sharedTherapistUuids(),
+                        e.clientUuid(),
+                        e.appointmentId(),
+                        e.gitBranch(),
+                        e.timestamp(),
+                        e.gitCommitHash()
                 ))
                 .toList();
 
-        List<PsychotraumatologyTest> tests = psychotraumatologyTestRepository != null
-                ? psychotraumatologyTestRepository.findByClientUuid(clientUuid)
+        List<Pcl5TestSnapshot> tests = psychotraumatologyTestRepository != null
+                ? psychotraumatologyTestRepository.findSnapshotsByClientUuid(clientUuid)
                 : List.of();
         List<PsychotraumatologyTestDto> testDtos = tests.stream()
                 .map(t -> new PsychotraumatologyTestDto(
-                        t.getId(),
-                        t.getClientUuid(),
-                        t.getTherapistUuid(),
-                        t.getTestType(),
-                        t.getScore(),
-                        t.getSeverity(),
-                        t.getAnswersJson(),
-                        t.getTimestamp()
+                        t.id(),
+                        t.clientUuid(),
+                        t.therapistUuid(),
+                        t.testType(),
+                        t.score(),
+                        t.severity(),
+                        t.answersJson(),
+                        t.timestamp()
                 ))
                 .toList();
 
@@ -247,21 +247,21 @@ class ClinicOverviewService {
                 .map(ServiceDto::fromEntity)
                 .toList();
 
-        List<Appointment> rawAppointments = appointmentRepository != null
-                ? appointmentRepository.findByTherapistUuid(therapistUuid)
+        List<AppointmentSnapshot> rawAppointments = appointmentRepository != null
+                ? appointmentRepository.findSnapshotsByTherapistUuid(therapistUuid)
                 : List.of();
 
         Map<String, Integer> dailyCounts = new LinkedHashMap<>();
         List<TherapistOverviewAppointmentDto> enrichedAppointments = new ArrayList<>();
 
-        for (Appointment apt : rawAppointments) {
-            if (!"CANCELLED".equalsIgnoreCase(apt.getStatus()) && apt.getStartTime() != null) {
-                String dateKey = apt.getStartTime().toLocalDate().toString();
+        for (AppointmentSnapshot apt : rawAppointments) {
+            if (!"CANCELLED".equalsIgnoreCase(apt.status()) && apt.startTime() != null) {
+                String dateKey = apt.startTime().toLocalDate().toString();
                 dailyCounts.put(dateKey, dailyCounts.getOrDefault(dateKey, 0) + 1);
             }
-            ClientProfile cp = clientByUserId.get(apt.getClientUuid());
-            Service srv = apt.getServiceId() != null ? serviceById.get(apt.getServiceId()) : null;
-            String effectiveLocation = apt.getLocation();
+            ClientProfile cp = clientByUserId.get(apt.clientUuid());
+            Service srv = apt.serviceId() != null ? serviceById.get(apt.serviceId()) : null;
+            String effectiveLocation = apt.location();
             if (effectiveLocation == null || effectiveLocation.isBlank()) {
                 effectiveLocation = srv != null ? srv.getLocation() : null;
             }
@@ -282,33 +282,33 @@ class ClinicOverviewService {
             }
 
             enrichedAppointments.add(new TherapistOverviewAppointmentDto(
-                    apt.getId(),
-                    apt.getClientUuid(),
+                    apt.id(),
+                    apt.clientUuid(),
                     cp != null ? cp.getFullName() : null,
                     cp != null ? cp.getPhoneNumber() : null,
                     cp != null ? cp.getEmail() : null,
                     cp != null ? cp.getHomeAddress() : null,
                     cp != null ? cp.getPostalCode() : null,
-                    apt.getTherapistUuid(),
-                    apt.getServiceId(),
-                    srv != null ? srv.getName() : apt.getTitle(),
+                    apt.therapistUuid(),
+                    apt.serviceId(),
+                    srv != null ? srv.getName() : apt.title(),
                     effectiveLocation,
                     videoMeetingUrl,
                     srv != null ? srv.getPrice() : null,
                     srv != null ? srv.getCurrency() : (provider != null ? provider.getCurrency() : "DKK"),
-                    apt.getStartTime(),
-                    apt.getEndTime(),
-                    apt.getTitle(),
-                    apt.getStatus(),
-                    apt.getGitCommitHash(),
-                    apt.getJournalEntryId()
+                    apt.startTime(),
+                    apt.endTime(),
+                    apt.title(),
+                    apt.status(),
+                    apt.gitCommitHash(),
+                    apt.journalEntryId()
             ));
         }
 
         List<ClientTherapistHandshake> handshakes = handshakeRepository.findByTherapistUuid(therapistUuid);
         Set<UUID> rosterClientUuids = new LinkedHashSet<>();
         handshakes.forEach(h -> rosterClientUuids.add(h.getClientUuid()));
-        rawAppointments.forEach(a -> rosterClientUuids.add(a.getClientUuid()));
+        rawAppointments.forEach(a -> rosterClientUuids.add(a.clientUuid()));
         rosterClientUuids.remove(null);
         rosterClientUuids.remove(therapistUuid);
 
@@ -326,31 +326,31 @@ class ClinicOverviewService {
 
             if (hasActiveHandshake) {
                 ClientTherapistHandshake hs = hsOpt.get();
-                List<JournalEntry> cJournals = journalEntryRepository != null
-                        ? journalEntryRepository.findByClientUuidOrderByTimestampDesc(cUuid)
+                List<JournalEntrySnapshot> cJournals = journalEntryRepository != null
+                        ? journalEntryRepository.findSnapshotsByClientUuidOrderByTimestampDesc(cUuid)
                         : List.of();
                 cJournals = cJournals.stream()
-                        .filter(j -> hs.isBranchAllowed(j.getGitBranch()))
+                        .filter(j -> hs.isBranchAllowed(j.gitBranch()))
                         .collect(Collectors.toList());
                 if (!cJournals.isEmpty()) {
-                    JournalEntry latestEntry = cJournals.get(0);
-                    if (!hs.hasRestrictionForBranch(latestEntry.getGitBranch(), "NO_MOOD_SCORES")) {
-                        latestMood = latestEntry.getMoodRating();
+                    JournalEntrySnapshot latestEntry = cJournals.get(0);
+                    if (!hs.hasRestrictionForBranch(latestEntry.gitBranch(), "NO_MOOD_SCORES")) {
+                        latestMood = latestEntry.moodRating();
                     }
                 }
 
                 if (!hs.hasCustomRestriction("NO_PCL5_SCORES")) {
-                    List<PsychotraumatologyTest> cTests = psychotraumatologyTestRepository != null
-                            ? psychotraumatologyTestRepository.findByClientUuid(cUuid)
+                    List<Pcl5TestSnapshot> cTests = psychotraumatologyTestRepository != null
+                            ? psychotraumatologyTestRepository.findSnapshotsByClientUuid(cUuid)
                             : List.of();
-                    latestPcl5Score = cTests.isEmpty() ? null : cTests.get(cTests.size() - 1).getScore();
-                    latestPcl5Severity = cTests.isEmpty() ? null : cTests.get(cTests.size() - 1).getSeverity();
+                    latestPcl5Score = cTests.isEmpty() ? null : cTests.get(cTests.size() - 1).score();
+                    latestPcl5Severity = cTests.isEmpty() ? null : cTests.get(cTests.size() - 1).severity();
                 }
             }
 
-            Optional<Appointment> nextApt = rawAppointments.stream()
-                    .filter(a -> cUuid.equals(a.getClientUuid()) && !"CANCELLED".equalsIgnoreCase(a.getStatus()))
-                    .sorted(Comparator.comparing(Appointment::getStartTime))
+            Optional<AppointmentSnapshot> nextApt = rawAppointments.stream()
+                    .filter(a -> cUuid.equals(a.clientUuid()) && !"CANCELLED".equalsIgnoreCase(a.status()))
+                    .sorted(Comparator.comparing(AppointmentSnapshot::startTime))
                     .findFirst();
 
             clientRoster.add(new TherapistOverviewClientDto(
@@ -369,7 +369,7 @@ class ClinicOverviewService {
                     latestMood,
                     latestPcl5Score,
                     latestPcl5Severity,
-                    nextApt.map(a -> a.getStartTime().toString()).orElse(null)
+                    nextApt.map(a -> a.startTime().toString()).orElse(null)
             ));
         }
 

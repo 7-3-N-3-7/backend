@@ -44,7 +44,8 @@ public class EncapsulationBoundarySteps {
             "com.platform.features.clinic.ClinicEntities$ProviderProfile",
             "com.platform.features.clinic.ClinicEntities$Service",
             "com.platform.features.clinic.ClinicEntities$ClientTherapistHandshake",
-            "com.platform.features.i18n.I18nFeature$I18nDictionary"
+            "com.platform.features.i18n.I18nFeature$I18nDictionary",
+            "com.platform.features.management.ManagementFeature$ManagementKpi"
     );
 
     private static final List<String> PORT_INTERFACE_FQCNS = List.of(
@@ -83,6 +84,10 @@ public class EncapsulationBoundarySteps {
             if (Modifier.isPublic(clazz.getModifiers())) {
                 entityViolations.add("Entity is still public: " + fqcn);
             }
+        }
+        Class<?> gitSvc = Class.forName("com.platform.features.journal.JournalFeature$JournalGitService");
+        if (Modifier.isPublic(gitSvc.getModifiers())) {
+            entityViolations.add("JournalGitService is still public");
         }
 
         // Check cross-slice imports in src/main/java/com/platform/features

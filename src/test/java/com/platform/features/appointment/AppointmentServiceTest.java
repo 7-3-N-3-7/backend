@@ -14,11 +14,12 @@ import com.platform.features.appointment.AppointmentFeature.AppointmentService;
 import com.platform.features.appointment.AppointmentFeature.TimefoldBookingService;
 import com.platform.features.appointment.AppointmentFeature.TimefoldScheduleResponseDto;
 import com.platform.features.appointment.AppointmentFeature.TimefoldSlotSuggestionDto;
-import com.platform.features.clinic.ClinicEntities.ProviderProfile;
-import com.platform.features.clinic.ClinicEntities.Service;
 import com.platform.features.clinic.ProviderProfilePort;
+import com.platform.features.clinic.ProviderProfilePort.ProviderProfileSnapshot;
 import com.platform.features.clinic.ServiceLookupPort;
-import com.platform.features.journal.JournalFeature.JournalGitService;
+import com.platform.features.clinic.ServiceLookupPort.ServiceSnapshot;
+import com.platform.features.journal.JournalFeature.AuditCommitDto;
+import com.platform.features.journal.JournalFeature.JournalAuditPort;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -60,7 +61,7 @@ import static org.mockito.ArgumentMatchers.eq;
 public class AppointmentServiceTest {
 
     private AppointmentRepository appointmentRepository;
-    private JournalGitService journalGitService;
+    private JournalAuditPort journalAuditPort;
     private AppointmentService appointmentService;
     private AppointmentController appointmentController;
     private final TimefoldBookingService solverService = new TimefoldBookingService();
@@ -68,14 +69,14 @@ public class AppointmentServiceTest {
     @BeforeEach
     public void setUp() {
         appointmentRepository = Mockito.mock(AppointmentRepository.class);
-        journalGitService = Mockito.mock(JournalGitService.class);
+        journalAuditPort = Mockito.mock(JournalAuditPort.class);
         appointmentService = new AppointmentService(
                 appointmentRepository,
                 new PlatformCacheService(),
                 new PlatformEventService(),
                 null,
                 null,
-                journalGitService
+                journalAuditPort
         );
         appointmentController = new AppointmentController(appointmentService);
     }
@@ -119,12 +120,14 @@ public class AppointmentServiceTest {
         Assertions.assertNull(saved.getClientName());
 
         // Test default methods on AppointmentRepository
-        Mockito.doCallRealMethod().when(appointmentRepository).findAppointmentById(any());
-        Mockito.doCallRealMethod().when(appointmentRepository).saveAppointment(any());
+        Mockito.when(appointmentRepository.findByClientUuid(clientUuid)).thenReturn(List.of(appointment));
+        Mockito.when(appointmentRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of(appointment));
+        Mockito.doCallRealMethod().when(appointmentRepository).findSnapshotsByClientUuid(any());
+        Mockito.doCallRealMethod().when(appointmentRepository).findSnapshotsByTherapistUuid(any());
         Mockito.doCallRealMethod().when(appointmentRepository).linkJournalEntry(any(), any());
         Mockito.when(appointmentRepository.findById(appointment.getId())).thenReturn(Optional.of(appointment));
-        Assertions.assertTrue(appointmentRepository.findAppointmentById(appointment.getId()).isPresent());
-        Assertions.assertNotNull(appointmentRepository.saveAppointment(appointment));
+        Assertions.assertEquals(1, appointmentRepository.findSnapshotsByClientUuid(clientUuid).size());
+        Assertions.assertEquals(1, appointmentRepository.findSnapshotsByTherapistUuid(therapistUuid).size());
         UUID linkedJournalId = UUID.randomUUID();
         appointmentRepository.linkJournalEntry(appointment.getId(), linkedJournalId);
         Assertions.assertEquals(linkedJournalId, appointment.getJournalEntryId());
@@ -230,7 +233,7 @@ public class AppointmentServiceTest {
     }
 
     @Test
-    public void testAppointmentGitVersioningAndRemainingBranches() {
+    public void testAppointmentGitVersioningAndRemainingBranches() throws Exception {
         UUID clientUuid = UUID.randomUUID();
         UUID therapistUuid = UUID.randomUUID();
         UUID aptId = UUID.randomUUID();
@@ -251,7 +254,7 @@ public class AppointmentServiceTest {
 
         Mockito.when(appointmentRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of());
         Mockito.when(appointmentRepository.save(any(Appointment.class))).thenAnswer(inv -> inv.getArgument(0));
-        Mockito.when(journalGitService.commitJournalEntryWithHash(
+        Mockito.when(journalAuditPort.recordAuditEntry(
                 eq(clientUuid.toString()),
                 anyString(),
                 anyString(),
@@ -262,7 +265,7 @@ public class AppointmentServiceTest {
         Assertions.assertEquals("a1b2c3d4", created.getGitCommitHash());
 
         Mockito.when(appointmentRepository.findById(aptId)).thenReturn(Optional.of(created));
-        Mockito.when(journalGitService.commitJournalEntryWithHash(
+        Mockito.when(journalAuditPort.recordAuditEntry(
                 eq(clientUuid.toString()),
                 anyString(),
                 anyString(),
@@ -274,7 +277,7 @@ public class AppointmentServiceTest {
         Assertions.assertEquals("resched2", updated.getGitCommitHash());
 
         created.setTherapistName("Bo Jensen");
-        Mockito.when(journalGitService.commitJournalEntryWithHash(
+        Mockito.when(journalAuditPort.recordAuditEntry(
                 eq(clientUuid.toString()),
                 anyString(),
                 anyString(),
@@ -284,18 +287,18 @@ public class AppointmentServiceTest {
         Assertions.assertEquals("CANCELLED", created.getStatus());
         Assertions.assertEquals("cancel44", created.getGitCommitHash());
 
-        Map<String, String> commit1 = Map.of(
-                "commitHash", "c1",
-                "fullHash", "c1full",
-                "branch", "main",
-                "message", "Aftale (" + aptId + ")",
-                "author", "Bo Jensen",
-                "timestamp", "2026-10-20T10:00:00Z",
-                "snapshot", "Refs-Appointment: #" + aptId
+        AuditCommitDto commit1 = new AuditCommitDto(
+                "c1",
+                "c1full",
+                "main",
+                "Aftale (" + aptId + ")",
+                "Bo Jensen",
+                "2026-10-20T10:00:00Z",
+                "Refs-Appointment: #" + aptId
         );
-        Map<String, String> commit2 = Map.of("commitHash", "c2", "message", "Unrelated", "snapshot", "Other");
-        Map<String, String> commit3 = Map.of("commitHash", "c3", "message", "Note", "snapshot", "Raw " + aptId);
-        Mockito.when(journalGitService.getCommitHistory(eq(clientUuid.toString()), eq(false), any()))
+        AuditCommitDto commit2 = new AuditCommitDto("c2", "c2full", "main", "Unrelated", "Bo", "2026-10-20T10:00:00Z", "Other");
+        AuditCommitDto commit3 = new AuditCommitDto("c3", "c3full", "main", "Note", "Bo", "2026-10-20T10:00:00Z", "Raw " + aptId);
+        Mockito.when(journalAuditPort.readPublicAuditHistory(eq(clientUuid.toString())))
                 .thenReturn(List.of(commit1, commit2, commit3));
         List<AppointmentGitCommitDto> gitHistory = appointmentService.getAppointmentGitHistory(aptId);
         Assertions.assertEquals(2, gitHistory.size());
@@ -312,9 +315,8 @@ public class AppointmentServiceTest {
         PlatformCacheService cache = new PlatformCacheService();
         PlatformEventService events = new PlatformEventService();
         ProviderProfilePort mockPpPort = Mockito.mock(ProviderProfilePort.class);
-        ProviderProfile pp = new ProviderProfile();
-        pp.setWorkingHoursJson("08:00-16:00");
-        Mockito.when(mockPpPort.findByUserUuid(therapistUuid)).thenReturn(Optional.of(pp));
+        ProviderProfileSnapshot pp = new ProviderProfileSnapshot(UUID.randomUUID(), therapistUuid, "Dr. Maja", "08:00-16:00");
+        Mockito.when(mockPpPort.findProviderProfile(therapistUuid)).thenReturn(Optional.of(pp));
 
         AppointmentService svc1 = new AppointmentService(appointmentRepository);
         AppointmentService svc3 = new AppointmentService(appointmentRepository, cache, events);
@@ -346,8 +348,8 @@ public class AppointmentServiceTest {
         Mockito.when(appointmentRepository.save(any())).thenReturn(null);
         Assertions.assertNull(svc3.createAppointment(aInside));
 
-        JournalGitService failingGit = Mockito.mock(JournalGitService.class);
-        Mockito.when(failingGit.commitJournalEntryWithHash(any(), any(), any(), any())).thenThrow(new RuntimeException("Git err"));
+        JournalAuditPort failingGit = Mockito.mock(JournalAuditPort.class);
+        Mockito.when(failingGit.recordAuditEntry(any(), any(), any(), any())).thenThrow(new RuntimeException("Git err"));
         AppointmentService svcFailingGit = new AppointmentService(appointmentRepository, cache, events, null, null, failingGit);
 
         Appointment savedNullFields = new Appointment(null, therapistUuid, now, now.plusHours(1), "No Client", "CONFIRMED");
@@ -463,8 +465,7 @@ public class AppointmentServiceTest {
         otherTherapistApt.setEndTime(LocalDateTime.of(futureDate, LocalTime.of(11, 0)));
         otherTherapistApt.setStatus("SCHEDULED");
 
-        ProviderProfile profile = new ProviderProfile();
-        profile.setWorkingHoursJson("{\"monday\":\"09:00-15:00\"}");
+        ProviderProfileSnapshot profile = new ProviderProfileSnapshot(UUID.randomUUID(), therapistUuid, "Dr. T", "{\"monday\":\"09:00-15:00\"}");
 
         TimefoldScheduleResponseDto result = solverService.suggestOptimalSlots(
                 therapistUuid,
@@ -592,8 +593,7 @@ public class AppointmentServiceTest {
                   ]
                 }
                 """;
-        ProviderProfile structuredProfile = new ProviderProfile();
-        structuredProfile.setWorkingHoursJson(structuredJson);
+        ProviderProfileSnapshot structuredProfile = new ProviderProfileSnapshot(UUID.randomUUID(), therapistUuid, "Dr. T", structuredJson);
 
         TimefoldScheduleResponseDto mondaySlotsResp = solverService.suggestOptimalSlots(
                 therapistUuid, nextMonday, 45, LocalTime.of(12, 0), List.of(), structuredProfile, null, false
@@ -627,24 +627,20 @@ public class AppointmentServiceTest {
 
         // Malformed JSON, non-array days, invalid interval bounds, blank/null profiles & plain multi-window text
         Assertions.assertEquals(1, solverService.resolveWorkingWindowsForDate(null, nextMonday).size());
-        Assertions.assertEquals(1, solverService.resolveWorkingWindowsForDate(new ProviderProfile(), nextMonday).size());
+        Assertions.assertEquals(1, solverService.resolveWorkingWindowsForDate(new ProviderProfileSnapshot(null, null, null, null), nextMonday).size());
 
-        ProviderProfile brokenJsonProfile = new ProviderProfile();
-        brokenJsonProfile.setWorkingHoursJson("{broken");
+        ProviderProfileSnapshot brokenJsonProfile = new ProviderProfileSnapshot(null, null, null, "{broken");
         assertEquals(1, solverService.resolveWorkingWindowsForDate(brokenJsonProfile, nextMonday).size());
 
-        ProviderProfile nonArrayDaysProfile = new ProviderProfile();
-        nonArrayDaysProfile.setWorkingHoursJson("{\"days\":\"invalid\"}");
+        ProviderProfileSnapshot nonArrayDaysProfile = new ProviderProfileSnapshot(null, null, null, "{\"days\":\"invalid\"}");
         assertEquals(1, solverService.resolveWorkingWindowsForDate(nonArrayDaysProfile, nextMonday).size());
 
-        ProviderProfile badBoundsProfile = new ProviderProfile();
-        badBoundsProfile.setWorkingHoursJson("""
+        ProviderProfileSnapshot badBoundsProfile = new ProviderProfileSnapshot(null, null, null, """
                 {"days":[{"day":"monday","enabled":true,"intervals":[{"start":"24:00","end":"23:00"},{"start":"09:00","end":"bad"},{"start":"15:00","end":"13:00"}]}]}
                 """);
         Assertions.assertTrue(solverService.resolveWorkingWindowsForDate(badBoundsProfile, nextMonday).isEmpty());
 
-        ProviderProfile multiTextProfile = new ProviderProfile();
-        multiTextProfile.setWorkingHoursJson("09:00-12:00, 10:00-13:00, 14:00-16:00, 17:00-15:00, 09:00-99:99, 99:00-12:00");
+        ProviderProfileSnapshot multiTextProfile = new ProviderProfileSnapshot(null, null, null, "09:00-12:00, 10:00-13:00, 14:00-16:00, 17:00-15:00, 09:00-99:99, 99:00-12:00");
         assertEquals(3, solverService.resolveWorkingWindowsForDate(multiTextProfile, nextMonday).size());
         Appointment rightAfterOverlapCheck = new Appointment(
                 UUID.randomUUID(), therapistUuid,
@@ -690,14 +686,12 @@ public class AppointmentServiceTest {
 
         // 2. ServiceLookupPort endTime derivation + Self-booking rejection + Timefold JWT enforcement
         UUID serviceId = UUID.randomUUID();
-        Service emdrService = new Service();
-        emdrService.setId(serviceId);
-        emdrService.setDurationMinutes(45);
+        ServiceSnapshot emdrService = new ServiceSnapshot(serviceId, "EMDR", 45, "DKK");
 
         ProviderProfilePort ppPort = Mockito.mock(ProviderProfilePort.class);
         ServiceLookupPort svcPort = Mockito.mock(ServiceLookupPort.class);
-        Mockito.when(ppPort.findByUserUuid(therapistUuid)).thenReturn(Optional.of(structuredProfile));
-        Mockito.when(svcPort.findServiceById(serviceId)).thenReturn(Optional.of(emdrService));
+        Mockito.when(ppPort.findProviderProfile(therapistUuid)).thenReturn(Optional.of(structuredProfile));
+        Mockito.when(svcPort.findServiceSnapshotById(serviceId)).thenReturn(Optional.of(emdrService));
         Mockito.when(appointmentRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of());
         Mockito.when(appointmentRepository.save(any(Appointment.class))).thenAnswer(i -> i.getArgument(0));
 
@@ -707,7 +701,7 @@ public class AppointmentServiceTest {
                 new PlatformEventService(),
                 solverService,
                 ppPort,
-                journalGitService,
+                journalAuditPort,
                 svcPort
         );
         AppointmentController fullCtrl = new AppointmentController(fullSvc);
@@ -781,14 +775,13 @@ public class AppointmentServiceTest {
         solverService.assertBookingAllowed(therapistUuid, null, LocalDateTime.now(), null, null, null, true);
         solverService.assertBookingAllowed(therapistUuid, LocalDateTime.now(), null, null, null, null, true);
 
-        ProviderProfile blankHoursProfile = new ProviderProfile();
-        blankHoursProfile.setWorkingHoursJson("   ");
+        ProviderProfileSnapshot blankHoursProfile = new ProviderProfileSnapshot(null, null, null, "   ");
         solverService.assertBookingAllowed(
                 therapistUuid,
                 LocalDateTime.of(nextMonday, LocalTime.of(9, 0)),
                 LocalDateTime.of(nextMonday, LocalTime.of(10, 0)),
                 List.of(),
-                new ProviderProfile(),
+                new ProviderProfileSnapshot(null, null, null, null),
                 null,
                 true
         );
@@ -803,15 +796,13 @@ public class AppointmentServiceTest {
         );
 
         UUID zeroDurationServiceId = UUID.randomUUID();
-        Service zeroDurSvc = new Service();
-        zeroDurSvc.setId(zeroDurationServiceId);
-        zeroDurSvc.setDurationMinutes(0);
-        Mockito.when(svcPort.findServiceById(zeroDurationServiceId)).thenReturn(Optional.of(zeroDurSvc));
+        ServiceSnapshot zeroDurSvc = new ServiceSnapshot(zeroDurationServiceId, "Zero", 0, "DKK");
+        Mockito.when(svcPort.findServiceSnapshotById(zeroDurationServiceId)).thenReturn(Optional.of(zeroDurSvc));
 
         try {
             // Non-JWT auth + JWT with null sub + missing therapist profile + fallback service duration
             SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("user", "pass"));
-            Mockito.when(ppPort.findByUserUuid(therapistUuid)).thenReturn(Optional.empty());
+            Mockito.when(ppPort.findProviderProfile(therapistUuid)).thenReturn(Optional.empty());
 
             AppointmentDto noServiceFallback = new AppointmentDto(
                     null, null, therapistUuid, null, "Anders", "Maja", "Org", "Klinik",
@@ -880,8 +871,7 @@ public class AppointmentServiceTest {
         Assertions.assertNotNull(solverFactory.buildSolver().solve(problem));
 
         // 2. resolveWorkingWindowsForDate with blank whitespace workingHoursJson (L822)
-        ProviderProfile whitespaceProfile = new ProviderProfile();
-        whitespaceProfile.setWorkingHoursJson("   ");
+        ProviderProfileSnapshot whitespaceProfile = new ProviderProfileSnapshot(null, null, null, "   ");
         Assertions.assertFalse(solverService.resolveWorkingWindowsForDate(whitespaceProfile, LocalDate.now().plusDays(1)).isEmpty());
 
         // 3. AppointmentService with journalGitService == null and serviceLookupPort == null (L1097, L1117, L1157, L1244, L1305, L1347, L1393)

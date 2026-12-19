@@ -93,7 +93,7 @@ public final class I18nFeature {
             Instant updatedAt,
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Map<String, Object> translations
     ) implements HasId {
-        public static I18nDictionaryDto fromEntity(I18nDictionary dictionaryEntity) {
+        static I18nDictionaryDto fromEntity(I18nDictionary dictionaryEntity) {
             return new I18nDictionaryDto(
                     dictionaryEntity.getId(),
                     dictionaryEntity.getLocale(),
@@ -184,7 +184,7 @@ public final class I18nFeature {
      * `translations`-træ, så et helt sprog kan hentes i ét enkelt dokument-opslag uden SQL-joins.
      */
     @Document(collection = "i18n_dictionaries")
-    public static class I18nDictionary implements Identifiable {
+    static class I18nDictionary implements Identifiable {
 
         @Id
         private UUID id = UUID.randomUUID();

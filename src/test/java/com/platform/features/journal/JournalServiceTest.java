@@ -2,10 +2,9 @@ package com.platform.features.journal;
 
 import com.platform.config.PlatformCacheService;
 import com.platform.core.BaseDomainCore.DomainException;
-import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.HandshakePort;
+import com.platform.features.clinic.HandshakePort.HandshakeSnapshot;
 import com.platform.features.journal.JournalFeature.ClientJournalBundleDto;
 import com.platform.features.journal.JournalFeature.CreateTherapistNoteRequestDto;
 import com.platform.features.journal.JournalFeature.GitCommitDto;
@@ -546,11 +545,9 @@ public class JournalServiceTest {
         });
 
         UUID aptId = UUID.randomUUID();
-        Appointment linkedApt = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Samtale", "SCHEDULED");
-        linkedApt.setId(aptId);
-        Mockito.when(mockAptPort.findAppointmentById(aptId)).thenReturn(Optional.of(linkedApt));
+        java.util.concurrent.atomic.AtomicReference<UUID> linkedJournalIdRef = new java.util.concurrent.atomic.AtomicReference<>();
         Mockito.doAnswer(inv -> {
-            linkedApt.setJournalEntryId(inv.getArgument(1));
+            linkedJournalIdRef.set(inv.getArgument(1));
             return null;
         }).when(mockAptPort).linkJournalEntry(Mockito.eq(aptId), any());
 
@@ -561,7 +558,7 @@ public class JournalServiceTest {
                 null, "Session Noter", "Gode refleksioner", 7, true, null, clientUuid, aptId, "main"
         );
         fullCtrl.createJournalEntry(aptEntryDto, null);
-        Assertions.assertNotNull(linkedApt.getJournalEntryId());
+        Assertions.assertNotNull(linkedJournalIdRef.get());
 
         Jwt tJwt = Jwt.withTokenValue("t-tok")
                 .header("alg", "none")
@@ -583,18 +580,19 @@ public class JournalServiceTest {
         );
         fullCtrl.createTherapistNote(noteWithApt, tAuth);
 
-        ClientTherapistHandshake hs = new ClientTherapistHandshake(clientUuid, "Anders", therapistUuid, "Dr. Jensen", "Psykologhuset", "ACTIVE");
-        hs.setId(UUID.randomUUID());
-        hs.setValidFrom(LocalDate.now().minusDays(5));
-        hs.setValidTo(LocalDate.now().plusDays(5));
-        hs.setHistoryStartDate(LocalDate.now().minusDays(2));
-        hs.setHistoryEndDate(LocalDate.now().plusDays(2));
-        Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hs));
+        HandshakeSnapshot hs = new HandshakeSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, "ACTIVE", true,
+                LocalDate.now().minusDays(2), LocalDate.now().plusDays(2),
+                List.of(), List.of(), Map.of()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hs));
 
         JournalEntry inRangeEntry = new JournalEntry("I dag", "Indhold", 7, LocalDateTime.now(), clientUuid);
         JournalEntry oldEntry = new JournalEntry("Gammel", "Indhold", 5, LocalDateTime.now().minusDays(10), clientUuid);
         JournalEntry futureEntry = new JournalEntry("Fremtid", "Indhold", 8, LocalDateTime.now().plusDays(10), clientUuid);
         Mockito.when(mockJeRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(inRangeEntry, oldEntry, futureEntry));
+        Mockito.when(mockJeRepo.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid)).thenCallRealMethod();
+        Assertions.assertEquals(3, mockJeRepo.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid).size());
 
         ClientJournalBundleDto filteredBundle = fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody();
         Assertions.assertEquals(1, filteredBundle.entries().size());
@@ -604,7 +602,17 @@ public class JournalServiceTest {
         Assertions.assertEquals(Boolean.TRUE, filteredBundle.historyFilterActive());
         Assertions.assertFalse(fullCtrl.getJournalCommitHistory(clientUuid, therapistUuid, tAuth).getBody().isEmpty());
 
-        hs.setStatus("REVOKED");
+        // Exercise JournalAuditPort default adapter methods on JournalGitService
+        String auditHash = okGit.recordAuditEntry(clientUuid.toString(), "Public audit entry", "Audit msg", "Dr. Jensen");
+        Assertions.assertNotNull(auditHash);
+        Assertions.assertFalse(okGit.readPublicAuditHistory(clientUuid.toString()).isEmpty());
+
+        HandshakeSnapshot revokedHs = new HandshakeSnapshot(
+                hs.id(), clientUuid, therapistUuid, "REVOKED", false,
+                hs.historyStartDate(), hs.historyEndDate(),
+                List.of(), List.of(), Map.of()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(revokedHs));
         Assertions.assertTrue(fullCtrl.getClientJournalBundle(clientUuid, therapistUuid, tAuth).getBody().entries().isEmpty());
         Assertions.assertTrue(fullCtrl.getJournalCommitHistory(clientUuid, therapistUuid, tAuth).getBody().isEmpty());
 
@@ -659,16 +667,20 @@ public class JournalServiceTest {
         jsNoNoteRepo.getClientJournalBundle(clientUuid, clientUuid, tAuth);
         jsNoNoteRepo.getClientJournalBundle(clientUuid, null, nonJwtAuth);
 
-        ClientTherapistHandshake hsStartOnly = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
-        hsStartOnly.setHistoryStartDate(LocalDate.now().minusDays(1));
-        Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsStartOnly));
+        HandshakeSnapshot hsStartOnly = new HandshakeSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, "ACTIVE", true,
+                LocalDate.now().minusDays(1), null, List.of(), List.of(), Map.of()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hsStartOnly));
         ClientJournalBundleDto bundleStartOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
         Assertions.assertNotNull(bundleStartOnly.historyStartDate());
         Assertions.assertNull(bundleStartOnly.historyEndDate());
 
-        ClientTherapistHandshake hsEndOnly = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
-        hsEndOnly.setHistoryEndDate(LocalDate.now().plusDays(1));
-        Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsEndOnly));
+        HandshakeSnapshot hsEndOnly = new HandshakeSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, "ACTIVE", true,
+                null, LocalDate.now().plusDays(1), List.of(), List.of(), Map.of()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hsEndOnly));
         ClientJournalBundleDto bundleEndOnly = jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null);
         Assertions.assertNull(bundleEndOnly.historyStartDate());
         Assertions.assertNotNull(bundleEndOnly.historyEndDate());
@@ -711,7 +723,7 @@ public class JournalServiceTest {
         Mockito.when(noSubAuth.getPrincipal()).thenReturn(noSubJwt);
         Assertions.assertNull(journalService.extractCallerUuid(noSubAuth));
 
-        Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.empty());
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.empty());
         Assertions.assertTrue(jsWithFailingGit.getClientJournalBundle(clientUuid, therapistUuid, null).entries().isEmpty());
         Assertions.assertTrue(jsWithFailingGit.getJournalCommitHistory(clientUuid, therapistUuid, null).isEmpty());
 
@@ -729,13 +741,14 @@ public class JournalServiceTest {
         Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(null, null));
         Assertions.assertThrows(DomainException.class, () -> jsNoAptRepo.createTherapistNote(null, nonJwtAuth));
 
-        ClientTherapistHandshake hsBothDates = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
-        hsBothDates.setHistoryStartDate(LocalDate.now().minusDays(2));
-        hsBothDates.setHistoryEndDate(LocalDate.now().plusDays(2));
-        hsBothDates.setAllowedBranches("main,branch-open");
-        hsBothDates.setCustomRestrictions(null);
-        hsBothDates.setBranchRestrictions("main:NO_MOOD_SCORES;branch-open:READ_ONLY_TIMELINE");
-        Mockito.when(mockHsPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(hsBothDates));
+        HandshakeSnapshot hsBothDates = new HandshakeSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, "ACTIVE", true,
+                LocalDate.now().minusDays(2), LocalDate.now().plusDays(2),
+                List.of("main", "branch-open"),
+                List.of(),
+                Map.of("main", List.of("NO_MOOD_SCORES"), "branch-open", List.of("READ_ONLY_TIMELINE"))
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hsBothDates));
 
         JournalEntry eBefore = new JournalEntry("Before", "B", 5, LocalDateTime.now().minusDays(5), clientUuid);
         JournalEntry eIn = new JournalEntry("In", "I", 5, LocalDateTime.now(), clientUuid);
@@ -749,10 +762,19 @@ public class JournalServiceTest {
         jsNoAptRepo.getClientJournalBundle(clientUuid, null, roleAuth);
         jsNoAptRepo.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
 
-        hsBothDates.setHistoryEndDate(null);
+        HandshakeSnapshot hsNoEnd = new HandshakeSnapshot(
+                hsBothDates.id(), clientUuid, therapistUuid, "ACTIVE", true,
+                LocalDate.now().minusDays(2), null,
+                hsBothDates.allowedBranches(), hsBothDates.customRestrictions(), hsBothDates.branchRestrictions()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hsNoEnd));
         jsNoAptRepo.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
-        hsBothDates.setHistoryStartDate(null);
-        hsBothDates.setHistoryEndDate(LocalDate.now().plusDays(2));
+        HandshakeSnapshot hsNoStart = new HandshakeSnapshot(
+                hsBothDates.id(), clientUuid, therapistUuid, "ACTIVE", true,
+                null, LocalDate.now().plusDays(2),
+                hsBothDates.allowedBranches(), hsBothDates.customRestrictions(), hsBothDates.branchRestrictions()
+        );
+        Mockito.when(mockHsPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(hsNoStart));
         jsNoAptRepo.getClientJournalBundle(clientUuid, therapistUuid, tAuth);
 
         TherapistClinicalNote cnSample = new TherapistClinicalNote(clientUuid, therapistUuid, "Dr. T", "Org", UUID.randomUUID(), UUID.randomUUID(), "Md", "h1");
@@ -834,10 +856,12 @@ public class JournalServiceTest {
         Assertions.assertFalse(bundleNoHs.entries().isEmpty());
 
         // 5. getClientJournalBundle: shared entry on a branch disallowed by active handshake is filtered out (L1076 false arm)
-        ClientTherapistHandshake mainOnlyHs = new ClientTherapistHandshake(clientUuid, "C", therapistUuid, "T", "O", "ACTIVE");
-        mainOnlyHs.setAllowedBranches("main");
+        HandshakeSnapshot mainOnlyHs = new HandshakeSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, "ACTIVE", true,
+                null, null, List.of("main"), List.of(), Map.of()
+        );
         HandshakePort mainOnlyPort = Mockito.mock(HandshakePort.class);
-        Mockito.when(mainOnlyPort.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)).thenReturn(Optional.of(mainOnlyHs));
+        Mockito.when(mainOnlyPort.findHandshake(clientUuid, therapistUuid)).thenReturn(Optional.of(mainOnlyHs));
         JournalEntry blockedBranchEntry = new JournalEntry("Blocked", "Hidden branch", 6, LocalDateTime.now(), clientUuid);
         blockedBranchEntry.setSharedWithTherapists(true);
         blockedBranchEntry.setGitBranch("trauma");

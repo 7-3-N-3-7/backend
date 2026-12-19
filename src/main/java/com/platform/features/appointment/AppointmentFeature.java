@@ -28,11 +28,12 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
-import com.platform.features.clinic.ClinicEntities.ProviderProfile;
 import com.platform.features.clinic.ProviderProfilePort;
+import com.platform.features.clinic.ProviderProfilePort.ProviderProfileSnapshot;
 import com.platform.features.clinic.ServiceLookupPort;
-import com.platform.features.journal.JournalFeature;
-import com.platform.features.journal.JournalFeature.JournalGitService;
+import com.platform.features.clinic.ServiceLookupPort.ServiceSnapshot;
+import com.platform.features.journal.JournalFeature.AuditCommitDto;
+import com.platform.features.journal.JournalFeature.JournalAuditPort;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -240,7 +241,7 @@ public final class AppointmentFeature {
 
     @Entity(name = "Appointment")
     @Table(name = "appointments")
-    public static class Appointment implements Identifiable {
+    static class Appointment implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -616,7 +617,7 @@ public final class AppointmentFeature {
                 int durationMinutes,
                 LocalTime preferredTime,
                 List<Appointment> existingAppointments,
-                ProviderProfile providerProfile,
+                ProviderProfileSnapshot providerProfile,
                 UUID excludeAppointmentId
         ) {
             return suggestOptimalSlots(
@@ -637,7 +638,7 @@ public final class AppointmentFeature {
                 int durationMinutes,
                 LocalTime preferredTime,
                 List<Appointment> existingAppointments,
-                ProviderProfile providerProfile,
+                ProviderProfileSnapshot providerProfile,
                 UUID excludeAppointmentId,
                 boolean includeOutsideHours
         ) {
@@ -742,7 +743,7 @@ public final class AppointmentFeature {
                 LocalDateTime startTime,
                 LocalDateTime endTime,
                 List<Appointment> existingAppointments,
-                ProviderProfile providerProfile,
+                ProviderProfileSnapshot providerProfile,
                 UUID excludeAppointmentId,
                 boolean enforceWorkingHours
         ) {
@@ -751,8 +752,8 @@ public final class AppointmentFeature {
             }
             List<ExistingBookingFact> existingFacts = toExistingFacts(therapistUuid, existingAppointments, excludeAppointmentId);
             boolean hasConfiguredSchedule = providerProfile != null
-                    && providerProfile.getWorkingHoursJson() != null
-                    && !providerProfile.getWorkingHoursJson().isBlank();
+                    && providerProfile.workingHoursJson() != null
+                    && !providerProfile.workingHoursJson().isBlank();
             List<TimeWindowFact> constraintWindows = (enforceWorkingHours && hasConfiguredSchedule)
                     ? resolveWorkingWindowsForDate(providerProfile, startTime.toLocalDate())
                     : List.of(new TimeWindowFact("allow-all", 0, 1440));
@@ -877,8 +878,8 @@ public final class AppointmentFeature {
             return windows.stream().anyMatch(w -> w.contains(start, end));
         }
 
-        public List<TimeWindowFact> resolveWorkingWindowsForDate(ProviderProfile profile, LocalDate date) {
-            String raw = profile != null ? profile.getWorkingHoursJson() : null;
+        public List<TimeWindowFact> resolveWorkingWindowsForDate(ProviderProfileSnapshot profile, LocalDate date) {
+            String raw = profile != null ? profile.workingHoursJson() : null;
             if (raw == null || raw.isBlank()) {
                 return List.of(new TimeWindowFact("default-0", 8 * 60, 17 * 60));
             }
@@ -976,33 +977,58 @@ public final class AppointmentFeature {
     // 3. REPOSITORIES & PORTS (Package-Private Repository + Public Port)
     // =========================================================================
 
+    public record AppointmentSnapshot(
+            UUID id,
+            UUID clientUuid,
+            UUID therapistUuid,
+            UUID serviceId,
+            String title,
+            String location,
+            LocalDateTime startTime,
+            LocalDateTime endTime,
+            String status,
+            String gitCommitHash,
+            UUID journalEntryId
+    ) {}
+
     public interface AppointmentPort {
-        List<Appointment> findByClientUuid(UUID clientUuid);
-        List<Appointment> findByTherapistUuid(UUID therapistUuid);
-        List<Appointment> findAll();
-        Optional<Appointment> findAppointmentById(UUID id);
-        Appointment saveAppointment(Appointment appointment);
+        List<AppointmentSnapshot> findSnapshotsByClientUuid(UUID clientUuid);
+        List<AppointmentSnapshot> findSnapshotsByTherapistUuid(UUID therapistUuid);
         void linkJournalEntry(UUID appointmentId, UUID journalEntryId);
     }
 
     @Repository
     interface AppointmentRepository extends BaseRepository<Appointment>, AppointmentPort {
-        @Override
         List<Appointment> findByClientUuid(UUID clientUuid);
 
-        @Override
         List<Appointment> findByTherapistUuid(UUID therapistUuid);
 
         boolean existsByStartTime(LocalDateTime startTime);
 
         @Override
-        default Optional<Appointment> findAppointmentById(UUID id) {
-            return findById(id);
+        default List<AppointmentSnapshot> findSnapshotsByClientUuid(UUID clientUuid) {
+            return findByClientUuid(clientUuid).stream().map(AppointmentRepository::toSnapshot).toList();
         }
 
         @Override
-        default Appointment saveAppointment(Appointment appointment) {
-            return save(appointment);
+        default List<AppointmentSnapshot> findSnapshotsByTherapistUuid(UUID therapistUuid) {
+            return findByTherapistUuid(therapistUuid).stream().map(AppointmentRepository::toSnapshot).toList();
+        }
+
+        static AppointmentSnapshot toSnapshot(Appointment a) {
+            return new AppointmentSnapshot(
+                    a.getId(),
+                    a.getClientUuid(),
+                    a.getTherapistUuid(),
+                    a.getServiceId(),
+                    a.getTitle(),
+                    a.getLocation(),
+                    a.getStartTime(),
+                    a.getEndTime(),
+                    a.getStatus(),
+                    a.getGitCommitHash(),
+                    a.getJournalEntryId()
+            );
         }
 
         @Override
@@ -1029,7 +1055,7 @@ public final class AppointmentFeature {
         private final PlatformEventService eventService;
         private final TimefoldBookingService timefoldBookingService;
         private final ProviderProfilePort providerProfileRepository;
-        private final JournalGitService journalGitService;
+        private final JournalAuditPort journalAuditPort;
         private final ServiceLookupPort serviceLookupPort;
         private final TransactionTemplate transactionTemplate;
         private final ConcurrentHashMap<UUID, ReentrantLock> therapistBookingLocks = new ConcurrentHashMap<>();
@@ -1062,9 +1088,9 @@ public final class AppointmentFeature {
                 PlatformEventService eventService,
                 TimefoldBookingService timefoldBookingService,
                 ProviderProfilePort providerProfileRepository,
-                JournalGitService journalGitService
+                JournalAuditPort journalAuditPort
         ) {
-            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalGitService, null, null);
+            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalAuditPort, null, null);
         }
 
         AppointmentService(
@@ -1073,10 +1099,10 @@ public final class AppointmentFeature {
                 PlatformEventService eventService,
                 TimefoldBookingService timefoldBookingService,
                 ProviderProfilePort providerProfileRepository,
-                JournalGitService journalGitService,
+                JournalAuditPort journalAuditPort,
                 ServiceLookupPort serviceLookupPort
         ) {
-            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalGitService, serviceLookupPort, null);
+            this(appointmentRepository, cacheService, eventService, timefoldBookingService, providerProfileRepository, journalAuditPort, serviceLookupPort, null);
         }
 
         @Autowired
@@ -1086,7 +1112,7 @@ public final class AppointmentFeature {
                 PlatformEventService eventService,
                 TimefoldBookingService timefoldBookingService,
                 @Autowired(required = false) ProviderProfilePort providerProfileRepository,
-                @Autowired(required = false) JournalGitService journalGitService,
+                @Autowired(required = false) JournalAuditPort journalAuditPort,
                 @Autowired(required = false) ServiceLookupPort serviceLookupPort,
                 @Autowired(required = false) PlatformTransactionManager transactionManager
         ) {
@@ -1096,7 +1122,7 @@ public final class AppointmentFeature {
             this.eventService = Objects.requireNonNullElseGet(eventService, PlatformEventService::new);
             this.timefoldBookingService = Objects.requireNonNullElseGet(timefoldBookingService, TimefoldBookingService::new);
             this.providerProfileRepository = providerProfileRepository;
-            this.journalGitService = journalGitService;
+            this.journalAuditPort = journalAuditPort;
             this.serviceLookupPort = serviceLookupPort;
             if (transactionManager != null) {
                 TransactionTemplate template = new TransactionTemplate(transactionManager);
@@ -1192,8 +1218,8 @@ public final class AppointmentFeature {
                 return endTime;
             }
             int duration = (serviceId != null && serviceLookupPort != null)
-                    ? serviceLookupPort.findServiceById(serviceId)
-                            .map(com.platform.features.clinic.ClinicEntities.Service::getDurationMinutes)
+                    ? serviceLookupPort.findServiceSnapshotById(serviceId)
+                            .map(ServiceSnapshot::durationMinutes)
                             .filter(d -> d > 0)
                             .orElse(fallbackMinutes)
                     : fallbackMinutes;
@@ -1292,8 +1318,8 @@ public final class AppointmentFeature {
                 boolean includeOutsideHours
         ) {
             List<Appointment> existingAppointments = appointmentRepository.findByTherapistUuid(therapistUuid);
-            ProviderProfile profile = providerProfileRepository != null
-                    ? providerProfileRepository.findByUserUuid(therapistUuid).orElse(null)
+            ProviderProfileSnapshot profile = providerProfileRepository != null
+                    ? providerProfileRepository.findProviderProfile(therapistUuid).orElse(null)
                     : null;
             return timefoldBookingService.suggestOptimalSlots(
                     therapistUuid,
@@ -1325,8 +1351,8 @@ public final class AppointmentFeature {
             // Trin 2: Lad Timefold Solver nægte bookingen ved overlap eller ugyldig arbejdstid for klient
             if (appointment.getTherapistUuid() != null) {
                 List<Appointment> existingAppointments = appointmentRepository.findByTherapistUuid(appointment.getTherapistUuid());
-                ProviderProfile profile = providerProfileRepository != null
-                        ? providerProfileRepository.findByUserUuid(appointment.getTherapistUuid()).orElse(null)
+                ProviderProfileSnapshot profile = providerProfileRepository != null
+                        ? providerProfileRepository.findProviderProfile(appointment.getTherapistUuid()).orElse(null)
                         : null;
                 timefoldBookingService.assertBookingAllowed(
                         appointment.getTherapistUuid(),
@@ -1344,7 +1370,7 @@ public final class AppointmentFeature {
             Appointment saved = appointmentRepository.save(appointment);
 
             if (saved != null) {
-                if (journalGitService != null && saved.getClientUuid() != null) {
+                if (journalAuditPort != null && saved.getClientUuid() != null) {
                     try {
                         String title = Objects.requireNonNullElse(saved.getTitle(), "Aftale");
                         String author = Objects.requireNonNullElse(saved.getTherapistName(), "Klinik Booking");
@@ -1356,7 +1382,7 @@ public final class AppointmentFeature {
                                 + (saved.getLocation() != null ? "Lokation: " + saved.getLocation() + "\n" : "")
                                 + "Refs-Appointment: #" + saved.getId();
                         String commitMsg = "Aftale oprettet: " + title + " (" + saved.getStartTime() + ")";
-                        String hash = journalGitService.commitJournalEntryWithHash(
+                        String hash = journalAuditPort.recordAuditEntry(
                                 saved.getClientUuid().toString(),
                                 content,
                                 commitMsg,
@@ -1424,8 +1450,8 @@ public final class AppointmentFeature {
 
             if (existing.getTherapistUuid() != null && updated.getStartTime() != null) {
                 List<Appointment> therapistAppointments = appointmentRepository.findByTherapistUuid(existing.getTherapistUuid());
-                ProviderProfile profile = providerProfileRepository != null
-                        ? providerProfileRepository.findByUserUuid(existing.getTherapistUuid()).orElse(null)
+                ProviderProfileSnapshot profile = providerProfileRepository != null
+                        ? providerProfileRepository.findProviderProfile(existing.getTherapistUuid()).orElse(null)
                         : null;
                 timefoldBookingService.assertBookingAllowed(
                         existing.getTherapistUuid(),
@@ -1454,7 +1480,7 @@ public final class AppointmentFeature {
             }
             existing.setStatus("CONFIRMED");
 
-            if (journalGitService != null && existing.getClientUuid() != null) {
+            if (journalAuditPort != null && existing.getClientUuid() != null) {
                 try {
                     String title = Objects.requireNonNullElse(existing.getTitle(), "Aftale");
                     String author = Objects.requireNonNullElse(existing.getTherapistName(), "Klinik Booking");
@@ -1468,7 +1494,7 @@ public final class AppointmentFeature {
                             + "Refs-Appointment: #" + existing.getId() + "\n"
                             + (previousHash != null ? "Refs-Commit: #" + previousHash : "");
                     String commitMsg = "Aftale ombooket: " + title + " til " + existing.getStartTime();
-                    String hash = journalGitService.commitJournalEntryWithHash(
+                    String hash = journalAuditPort.recordAuditEntry(
                             existing.getClientUuid().toString(),
                             content,
                             commitMsg,
@@ -1500,7 +1526,7 @@ public final class AppointmentFeature {
 
             appointment.setStatus("CANCELLED");
 
-            if (journalGitService != null && appointment.getClientUuid() != null) {
+            if (journalAuditPort != null && appointment.getClientUuid() != null) {
                 try {
                     String title = Objects.requireNonNullElse(appointment.getTitle(), "Aftale");
                     String author = Objects.requireNonNullElse(appointment.getTherapistName(), "Klinik Booking");
@@ -1513,7 +1539,7 @@ public final class AppointmentFeature {
                             + "Refs-Appointment: #" + appointment.getId() + "\n"
                             + (appointment.getGitCommitHash() != null ? "Refs-Commit: #" + appointment.getGitCommitHash() : "");
                     String commitMsg = "Aftale aflyst: " + title;
-                    String hash = journalGitService.commitJournalEntryWithHash(
+                    String hash = journalAuditPort.recordAuditEntry(
                             appointment.getClientUuid().toString(),
                             content,
                             commitMsg,
@@ -1544,30 +1570,28 @@ public final class AppointmentFeature {
         public List<AppointmentGitCommitDto> getAppointmentGitHistory(UUID appointmentId) {
             Appointment apt = appointmentRepository.findById(appointmentId)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Appointment not found"));
-            if (journalGitService == null || apt.getClientUuid() == null) {
+            if (journalAuditPort == null || apt.getClientUuid() == null) {
                 return List.of();
             }
             String refTag = "Refs-Appointment: #" + appointmentId;
             String aptIdStr = appointmentId.toString();
-            List<Map<String, String>> clientHistory = journalGitService.getCommitHistory(
-                    apt.getClientUuid().toString(),
-                    false,
-                    JournalFeature::filterInternalNotes
+            List<AuditCommitDto> clientHistory = journalAuditPort.readPublicAuditHistory(
+                    apt.getClientUuid().toString()
             );
             return clientHistory.stream()
                     .filter(commit -> {
-                        String msg = commit.getOrDefault("message", "");
-                        String snapshot = commit.getOrDefault("snapshot", "");
+                        String msg = Objects.requireNonNullElse(commit.message(), "");
+                        String snapshot = Objects.requireNonNullElse(commit.snapshot(), "");
                         return msg.contains(aptIdStr) || snapshot.contains(refTag) || snapshot.contains(aptIdStr);
                     })
                     .map(commit -> new AppointmentGitCommitDto(
-                            commit.get("commitHash"),
-                            commit.get("fullHash"),
-                            commit.get("branch"),
-                            commit.get("message"),
-                            commit.get("author"),
-                            commit.get("timestamp"),
-                            commit.get("snapshot")
+                            commit.commitHash(),
+                            commit.fullHash(),
+                            commit.branch(),
+                            commit.message(),
+                            commit.author(),
+                            commit.timestamp(),
+                            commit.snapshot()
                     ))
                     .collect(Collectors.toList());
         }

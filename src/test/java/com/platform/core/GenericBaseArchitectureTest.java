@@ -8,7 +8,6 @@ import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
 import com.platform.core.BaseWebCore.GlobalExceptionHandler;
-import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentDto;
 import com.platform.features.clinic.ClinicDtos.ClientProfileDto;
 import com.platform.features.clinic.ClinicDtos.ClientTherapistHandshakeDto;
@@ -17,30 +16,28 @@ import com.platform.features.clinic.ClinicDtos.OnboardingRequestDto;
 import com.platform.features.clinic.ClinicDtos.OrganisationDto;
 import com.platform.features.clinic.ClinicDtos.ProviderProfileDto;
 import com.platform.features.clinic.ClinicDtos.ServiceDto;
-import com.platform.features.clinic.ClinicEntities.ClientProfile;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
-import com.platform.features.clinic.ClinicEntities.Organisation;
-import com.platform.features.clinic.ClinicEntities.ProviderProfile;
-import com.platform.features.clinic.ClinicEntities.Service;
+import com.platform.features.clinic.HandshakePort;
+import com.platform.features.clinic.HandshakePort.HandshakeSnapshot;
+import com.platform.features.clinic.ProviderProfilePort;
+import com.platform.features.clinic.ServiceLookupPort;
 import com.platform.features.finance.FinanceFeature.FinancialVoucherDto;
 import com.platform.features.finance.FinanceFeature.InvoiceDto;
 import com.platform.features.finance.FinanceFeature.LedgerSummaryDto;
 import com.platform.features.finance.FinanceFeature.PaymentDto;
 import com.platform.features.finance.FinanceFeature.RefundDto;
 import com.platform.features.finance.FinanceFeature.VippsAgreementDto;
-import com.platform.features.i18n.I18nFeature.I18nDictionary;
 import com.platform.features.i18n.I18nFeature.I18nDictionaryDto;
 import com.platform.features.i18n.I18nFeature.TranslationUpdateRequest;
-import com.platform.features.journal.JournalFeature.JournalEntry;
+import com.platform.features.journal.JournalFeature.JournalAuditPort;
 import com.platform.features.journal.JournalFeature.JournalEntryDto;
-import com.platform.features.journal.JournalFeature.TherapistClinicalNote;
+import com.platform.features.journal.JournalFeature.JournalEntrySnapshot;
+import com.platform.features.journal.JournalFeature.JournalPort;
 import com.platform.features.journal.JournalFeature.TherapistClinicalNoteDto;
-import com.platform.features.journal.JournalFeature.TherapistNote;
 import com.platform.features.journal.JournalFeature.TherapistNoteDto;
-import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
+import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTestDto;
 import com.platform.features.user.UserFeature.UserDto;
-import com.platform.features.user.UserFeature.UserEntity;
+import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -138,29 +135,96 @@ public class GenericBaseArchitectureTest {
                     "BaseDomainCore must NEVER import jakarta.servlet");
         }
 
-        // 2. Verify all JPA/Mongo Entities implement Identifiable with UUID id
-        List<Class<?>> entities = List.of(
-                Appointment.class,
-                Organisation.class,
-                ClientProfile.class,
-                ProviderProfile.class,
-                Service.class,
-                ClientTherapistHandshake.class,
-                UserEntity.class,
-                JournalEntry.class,
-                TherapistClinicalNote.class,
-                TherapistNote.class,
-                PsychotraumatologyTest.class,
-                I18nDictionary.class
+        // 2. Verify all JPA/Mongo Entities implement Identifiable with UUID id and are package-private
+        List<String> entityFqcns = List.of(
+                "com.platform.features.appointment.AppointmentFeature$Appointment",
+                "com.platform.features.clinic.ClinicEntities$Organisation",
+                "com.platform.features.clinic.ClinicEntities$ClientProfile",
+                "com.platform.features.clinic.ClinicEntities$ProviderProfile",
+                "com.platform.features.clinic.ClinicEntities$Service",
+                "com.platform.features.clinic.ClinicEntities$ClientTherapistHandshake",
+                "com.platform.features.user.UserFeature$UserEntity",
+                "com.platform.features.journal.JournalFeature$JournalEntry",
+                "com.platform.features.journal.JournalFeature$TherapistClinicalNote",
+                "com.platform.features.journal.JournalFeature$TherapistNote",
+                "com.platform.features.psychotraumatology.PsychotraumatologyFeature$PsychotraumatologyTest",
+                "com.platform.features.i18n.I18nFeature$I18nDictionary",
+                "com.platform.features.management.ManagementFeature$ManagementKpi"
         );
-        for (Class<?> entityClass : entities) {
+        for (String fqcn : entityFqcns) {
+            Class<?> entityClass = Class.forName(fqcn);
             Assertions.assertTrue(Identifiable.class.isAssignableFrom(entityClass),
                     entityClass.getSimpleName() + " must implement Identifiable");
             Assertions.assertEquals(UUID.class, entityClass.getMethod("getId").getReturnType(),
                     entityClass.getSimpleName() + ".getId() must return UUID");
-            Assertions.assertTrue(Modifier.isPublic(entityClass.getModifiers()),
-                    entityClass.getSimpleName() + " must be public");
+            Assertions.assertFalse(Modifier.isPublic(entityClass.getModifiers()),
+                    entityClass.getSimpleName() + " must be package-private");
         }
+        Assertions.assertFalse(Modifier.isPublic(
+                Class.forName("com.platform.features.clinic.ClinicEntities").getModifiers()),
+                "ClinicEntities must be package-private");
+        Assertions.assertFalse(Modifier.isPublic(
+                Class.forName("com.platform.features.journal.JournalFeature$JournalGitService").getModifiers()),
+                "JournalGitService must be package-private");
+
+        // 2b. Verify all cross-slice Port interfaces expose ONLY immutable read-only records or value types
+        List<Class<?>> portInterfaces = List.of(
+                HandshakePort.class,
+                ProviderProfilePort.class,
+                ServiceLookupPort.class,
+                JournalPort.class,
+                JournalAuditPort.class,
+                PsychotraumatologyPort.class,
+                AppointmentPort.class
+        );
+        for (Class<?> portClass : portInterfaces) {
+            Assertions.assertTrue(portClass.isInterface() && Modifier.isPublic(portClass.getModifiers()),
+                    portClass.getSimpleName() + " must be a public interface");
+            for (var method : portClass.getDeclaredMethods()) {
+                if (method.isSynthetic()) continue;
+                Assertions.assertFalse(Identifiable.class.isAssignableFrom(method.getReturnType()),
+                        portClass.getSimpleName() + "." + method.getName() + " must not return an entity");
+                for (Class<?> paramType : method.getParameterTypes()) {
+                    Assertions.assertFalse(Identifiable.class.isAssignableFrom(paramType),
+                            portClass.getSimpleName() + "." + method.getName() + " must not accept an entity");
+                }
+            }
+        }
+
+        // 2c. Verify HandshakeSnapshot & JournalEntrySnapshot immutable compact constructors & read-only helpers
+        UUID hsId = UUID.randomUUID();
+        HandshakeSnapshot nullCollectionsHs = new HandshakeSnapshot(hsId, hsId, hsId, "ACTIVE", true, null, null, null, null, null);
+        Assertions.assertTrue(nullCollectionsHs.isBranchAllowed("main"));
+        Assertions.assertFalse(nullCollectionsHs.hasCustomRestriction("NO_MOOD_SCORES"));
+        Assertions.assertFalse(nullCollectionsHs.hasRestrictionForBranch(null, "NO_MOOD_SCORES"));
+        Assertions.assertFalse(nullCollectionsHs.hasRestrictionForBranch("  ", "NO_MOOD_SCORES"));
+
+        HandshakeSnapshot scopedHs = new HandshakeSnapshot(
+                hsId, hsId, hsId, "ACTIVE", true, null, null,
+                List.of("main", "trauma"),
+                List.of("NO_PCL5_SCORES"),
+                java.util.Map.of("trauma", List.of("NO_MOOD_SCORES"))
+        );
+        Assertions.assertTrue(scopedHs.isBranchAllowed(null));
+        Assertions.assertTrue(scopedHs.isBranchAllowed("  "));
+        Assertions.assertTrue(scopedHs.isBranchAllowed("trauma"));
+        Assertions.assertFalse(scopedHs.isBranchAllowed("other"));
+        Assertions.assertTrue(scopedHs.hasCustomRestriction("NO_PCL5_SCORES"));
+        Assertions.assertTrue(scopedHs.hasCustomRestriction("NO_MOOD_SCORES"));
+        Assertions.assertFalse(scopedHs.hasCustomRestriction("UNKNOWN"));
+        Assertions.assertTrue(scopedHs.hasRestrictionForBranch("trauma", "NO_MOOD_SCORES"));
+        Assertions.assertFalse(scopedHs.hasRestrictionForBranch("main", "NO_MOOD_SCORES"));
+
+        HandshakeSnapshot flatRestrictHs = new HandshakeSnapshot(
+                hsId, hsId, hsId, "ACTIVE", true, null, null,
+                List.of("main"), List.of("NO_MOOD_SCORES"), java.util.Map.of()
+        );
+        Assertions.assertTrue(flatRestrictHs.hasRestrictionForBranch("main", "NO_MOOD_SCORES"));
+
+        JournalEntrySnapshot nullSharedJe = new JournalEntrySnapshot(hsId, "t", "c", 5, true, null, hsId, null, "main", null, null);
+        Assertions.assertTrue(nullSharedJe.sharedTherapistUuids().isEmpty());
+        JournalEntrySnapshot listSharedJe = new JournalEntrySnapshot(hsId, "t", "c", 5, true, List.of(hsId), hsId, null, "main", null, null);
+        Assertions.assertEquals(1, listSharedJe.sharedTherapistUuids().size());
 
         // 3. Verify all Record DTOs implement HasId with UUID id and are Java records
         List<Class<?>> recordDtos = List.of(

@@ -6,8 +6,8 @@ import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.HandshakePort;
+import com.platform.features.clinic.HandshakePort.HandshakeSnapshot;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.persistence.Column;
@@ -134,7 +134,7 @@ public final class PsychotraumatologyFeature {
      */
     @Entity(name = "PsychotraumatologyTest")
     @Table(name = "psychotraumatology_tests")
-    public static class PsychotraumatologyTest implements Identifiable {
+    static class PsychotraumatologyTest implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -204,9 +204,19 @@ public final class PsychotraumatologyFeature {
      * Offentlig port, der giver `ClinicPlatformFeature` mulighed for at indsamle
      * klientens testresultater ved GDPR Art. 15/20 dataeksport uden at eksponere JPA-repositoriet.
      */
+    public record Pcl5TestSnapshot(
+            UUID id,
+            UUID clientUuid,
+            UUID therapistUuid,
+            String testType,
+            Integer score,
+            String severity,
+            String answersJson,
+            LocalDateTime timestamp
+    ) {}
+
     public interface PsychotraumatologyPort {
-        List<PsychotraumatologyTest> findByClientUuid(UUID clientUuid);
-        void deleteAll();
+        List<Pcl5TestSnapshot> findSnapshotsByClientUuid(UUID clientUuid);
     }
 
     /**
@@ -215,8 +225,23 @@ public final class PsychotraumatologyFeature {
      */
     @Repository
     interface PsychotraumatologyTestRepository extends BaseRepository<PsychotraumatologyTest>, PsychotraumatologyPort {
-        @Override
         List<PsychotraumatologyTest> findByClientUuid(UUID clientUuid);
+
+        @Override
+        default List<Pcl5TestSnapshot> findSnapshotsByClientUuid(UUID clientUuid) {
+            return findByClientUuid(clientUuid).stream()
+                    .map(t -> new Pcl5TestSnapshot(
+                            t.getId(),
+                            t.getClientUuid(),
+                            t.getTherapistUuid(),
+                            t.getTestType(),
+                            t.getScore(),
+                            t.getSeverity(),
+                            t.getAnswersJson(),
+                            t.getTimestamp()
+                    ))
+                    .toList();
+        }
     }
 
     // =========================================================================
@@ -376,8 +401,8 @@ public final class PsychotraumatologyFeature {
             if (handshakeRepository == null) {
                 return false;
             }
-            return handshakeRepository.findByClientUuidAndTherapistUuid(clientUuid, therapistUuid)
-                    .filter(ClientTherapistHandshake::isCurrentlyValid)
+            return handshakeRepository.findHandshake(clientUuid, therapistUuid)
+                    .filter(HandshakeSnapshot::currentlyValid)
                     .filter(hs -> !requirePcl5Access || !hs.hasCustomRestriction("NO_PCL5_SCORES"))
                     .isPresent();
         }

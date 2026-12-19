@@ -72,7 +72,7 @@ public final class ManagementFeature {
 
     @Entity(name = "ManagementKpi")
     @Table(name = "management_kpis")
-    public static class ManagementKpi implements Identifiable {
+    static class ManagementKpi implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)

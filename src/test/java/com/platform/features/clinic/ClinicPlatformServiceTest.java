@@ -4,8 +4,8 @@ import com.platform.config.PlatformCacheService;
 import com.platform.config.PlatformEventService;
 import com.platform.config.SecurityConfig;
 import com.platform.core.BaseDomainCore.DomainException;
-import com.platform.features.appointment.AppointmentFeature.Appointment;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
+import com.platform.features.appointment.AppointmentFeature.AppointmentSnapshot;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewAppointmentDto;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewDto;
 import com.platform.features.clinic.ClinicDtos.ClientOverviewHandshakeDto;
@@ -30,11 +30,10 @@ import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.ClinicEntities.Organisation;
 import com.platform.features.clinic.ClinicEntities.ProviderProfile;
 import com.platform.features.clinic.ClinicEntities.Service;
-import com.platform.features.journal.JournalFeature.JournalEntry;
+import com.platform.features.journal.JournalFeature.JournalEntrySnapshot;
 import com.platform.features.journal.JournalFeature.JournalPort;
+import com.platform.features.psychotraumatology.PsychotraumatologyFeature.Pcl5TestSnapshot;
 import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyPort;
-import com.platform.features.psychotraumatology.PsychotraumatologyFeature.PsychotraumatologyTest;
-import com.platform.features.user.UserFeature.UserEntity;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -501,37 +500,28 @@ public class ClinicPlatformServiceTest {
         noOrgProvider.setDisplayName("Dr. Solo");
         Mockito.when(providerProfileRepository.findAll()).thenReturn(List.of(existingPp, noOrgProvider, new ProviderProfile()));
 
-        Appointment apt1 = new Appointment();
-        apt1.setId(UUID.randomUUID());
-        apt1.setClientUuid(clientUuid);
-        apt1.setTherapistUuid(userUuid);
-        apt1.setServiceId(svc.getId());
-        apt1.setStartTime(LocalDateTime.now().plusDays(1));
-        apt1.setEndTime(LocalDateTime.now().plusDays(1).plusHours(1));
-        apt1.setTitle("EMDR Session");
-        apt1.setStatus("SCHEDULED");
+        AppointmentSnapshot apt1 = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, userUuid, svc.getId(),
+                "EMDR Session", null,
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1),
+                "SCHEDULED", null, null
+        );
 
-        Appointment apt2 = new Appointment();
-        apt2.setId(UUID.randomUUID());
-        apt2.setClientUuid(clientUuid);
-        apt2.setTherapistUuid(unknownTherapistUuid);
-        apt2.setServiceId(null);
-        apt2.setStartTime(LocalDateTime.now().plusDays(2));
-        apt2.setEndTime(LocalDateTime.now().plusDays(2).plusHours(1));
-        apt2.setTitle("Fallback Session");
-        apt2.setStatus("CANCELLED");
+        AppointmentSnapshot apt2 = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, unknownTherapistUuid, null,
+                "Fallback Session", null,
+                LocalDateTime.now().plusDays(2), LocalDateTime.now().plusDays(2).plusHours(1),
+                "CANCELLED", null, null
+        );
 
-        Appointment apt3 = new Appointment();
-        apt3.setId(UUID.randomUUID());
-        apt3.setClientUuid(clientUuid);
-        apt3.setTherapistUuid(noOrgTherapistUuid);
-        apt3.setServiceId(UUID.randomUUID());
-        apt3.setStartTime(LocalDateTime.now().plusDays(1));
-        apt3.setEndTime(LocalDateTime.now().plusDays(1).plusHours(2));
-        apt3.setTitle("Solo Session");
-        apt3.setStatus("SCHEDULED");
+        AppointmentSnapshot apt3 = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, noOrgTherapistUuid, UUID.randomUUID(),
+                "Solo Session", null,
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(2),
+                "SCHEDULED", null, null
+        );
 
-        Mockito.when(appointmentRepository.findByClientUuid(clientUuid)).thenReturn(List.of(apt1, apt2, apt3));
+        Mockito.when(appointmentRepository.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of(apt1, apt2, apt3));
 
         ClientTherapistHandshake hs1 = new ClientTherapistHandshake(clientUuid, "Anders", userUuid, "Bo", "Nordic Mind", "ACTIVE");
         hs1.setId(UUID.randomUUID());
@@ -541,14 +531,16 @@ public class ClinicPlatformServiceTest {
         hs3.setId(UUID.randomUUID());
         Mockito.when(handshakeRepository.findByClientUuid(clientUuid)).thenReturn(List.of(hs1, hs2, hs3));
 
-        JournalEntry je = new JournalEntry("Titel", "Tekst", 9, LocalDateTime.now(), clientUuid);
-        Mockito.when(journalEntryRepository.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(je));
+        JournalEntrySnapshot je = new JournalEntrySnapshot(
+                UUID.randomUUID(), "Titel", "Tekst", 9, false, List.of(),
+                clientUuid, null, "main", LocalDateTime.now(), null
+        );
+        Mockito.when(journalEntryRepository.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(je));
 
-        PsychotraumatologyTest pcl = new PsychotraumatologyTest();
-        pcl.setClientUuid(clientUuid);
-        pcl.setScore(24);
-        pcl.setSeverity("Moderate Symptoms");
-        Mockito.when(pcl5Repository.findByClientUuid(clientUuid)).thenReturn(List.of(pcl));
+        Pcl5TestSnapshot pcl = new Pcl5TestSnapshot(
+                UUID.randomUUID(), clientUuid, null, "PCL-5", 24, "Moderate Symptoms", "{}", LocalDateTime.now()
+        );
+        Mockito.when(pcl5Repository.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of(pcl));
 
         ResponseEntity<ClientOverviewDto> clientOverview = fullController.getClientOverview(clientUuid);
         Assertions.assertEquals(HttpStatus.OK, clientOverview.getStatusCode());
@@ -593,16 +585,16 @@ public class ClinicPlatformServiceTest {
         ClientProfile cpNullUser = new ClientProfile();
 
         Mockito.when(clientProfileRepository.findAll()).thenReturn(List.of(cp1, cpNoDob, cpSelfTherapist, cpNullUser));
-        Appointment aptClient2 = new Appointment();
-        aptClient2.setId(UUID.randomUUID());
-        aptClient2.setClientUuid(client2Uuid);
-        aptClient2.setTherapistUuid(userUuid);
-        aptClient2.setStartTime(LocalDateTime.now().plusDays(3));
-        aptClient2.setStatus("SCHEDULED");
-        Mockito.when(appointmentRepository.findByTherapistUuid(userUuid)).thenReturn(List.of(apt1, apt2, apt3, aptClient2));
+        AppointmentSnapshot aptClient2 = new AppointmentSnapshot(
+                UUID.randomUUID(), client2Uuid, userUuid, null,
+                null, null,
+                LocalDateTime.now().plusDays(3), null,
+                "SCHEDULED", null, null
+        );
+        Mockito.when(appointmentRepository.findSnapshotsByTherapistUuid(userUuid)).thenReturn(List.of(apt1, apt2, apt3, aptClient2));
         Mockito.when(handshakeRepository.findByTherapistUuid(userUuid)).thenReturn(List.of(hs1));
-        Mockito.when(journalEntryRepository.findByClientUuidOrderByTimestampDesc(client2Uuid)).thenReturn(List.of());
-        Mockito.when(pcl5Repository.findByClientUuid(client2Uuid)).thenReturn(List.of());
+        Mockito.when(journalEntryRepository.findSnapshotsByClientUuidOrderByTimestampDesc(client2Uuid)).thenReturn(List.of());
+        Mockito.when(pcl5Repository.findSnapshotsByClientUuid(client2Uuid)).thenReturn(List.of());
 
         ResponseEntity<TherapistOverviewDto> therapistOverview = fullController.getTherapistOverview(userUuid);
         Assertions.assertEquals(HttpStatus.OK, therapistOverview.getStatusCode());
@@ -898,22 +890,29 @@ public class ClinicPlatformServiceTest {
         AppointmentPort aptRepo = Mockito.mock(AppointmentPort.class);
         JournalPort entryRepo = Mockito.mock(JournalPort.class);
 
-        Appointment onlineApt = new Appointment(clientUuid, therapistId, LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1), "Online Session", "SCHEDULED");
-        onlineApt.setId(UUID.randomUUID());
-        onlineApt.setServiceId(serviceId);
-        onlineApt.setLocation("Online Video");
+        AppointmentSnapshot onlineApt = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistId, serviceId,
+                "Online Session", "Online Video",
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1),
+                "SCHEDULED", null, null
+        );
 
-        Appointment homeVisitApt = new Appointment(clientUuid, therapistId, LocalDateTime.now().plusDays(2), LocalDateTime.now().plusDays(2).plusHours(1), "Hjemmebesøg", "SCHEDULED");
-        homeVisitApt.setId(UUID.randomUUID());
-        homeVisitApt.setLocation("Hjemmebesøg hos klienten");
+        AppointmentSnapshot homeVisitApt = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistId, null,
+                "Hjemmebesøg", "Hjemmebesøg hos klienten",
+                LocalDateTime.now().plusDays(2), LocalDateTime.now().plusDays(2).plusHours(1),
+                "SCHEDULED", null, null
+        );
 
-        Appointment blankLocApt = new Appointment(clientUuid, therapistId, LocalDateTime.now().plusDays(3), LocalDateTime.now().plusDays(3).plusHours(1), "Blank Loc", "SCHEDULED");
-        blankLocApt.setId(UUID.randomUUID());
-        blankLocApt.setServiceId(serviceId);
-        blankLocApt.setLocation("   ");
+        AppointmentSnapshot blankLocApt = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistId, serviceId,
+                "Blank Loc", "   ",
+                LocalDateTime.now().plusDays(3), LocalDateTime.now().plusDays(3).plusHours(1),
+                "SCHEDULED", null, null
+        );
 
-        Mockito.when(aptRepo.findByClientUuid(clientUuid)).thenReturn(List.of(onlineApt, homeVisitApt, blankLocApt));
-        Mockito.when(aptRepo.findByTherapistUuid(therapistId)).thenReturn(List.of(onlineApt, homeVisitApt, blankLocApt));
+        Mockito.when(aptRepo.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of(onlineApt, homeVisitApt, blankLocApt));
+        Mockito.when(aptRepo.findSnapshotsByTherapistUuid(therapistId)).thenReturn(List.of(onlineApt, homeVisitApt, blankLocApt));
         Mockito.when(providerProfileRepository.findAll()).thenReturn(List.of(pp));
         Mockito.when(clientProfileRepository.findAll()).thenReturn(List.of(cp));
         Mockito.when(handshakeRepository.findByClientUuid(clientUuid)).thenReturn(List.of(hs));
@@ -1023,19 +1022,25 @@ public class ClinicPlatformServiceTest {
         Assertions.assertEquals("Fallback Name", ctx.fullName());
         Assertions.assertEquals("fallback@mail.com", ctx.email());
 
-        Appointment aptNullStart = new Appointment(null, therapistUuid, null, null, "No Start", "CONFIRMED");
-        aptNullStart.setLocation("Hos klient");
-        Appointment aptClientLoc = new Appointment(clientUuid, therapistUuid, LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1), "Client Loc", "CONFIRMED");
-        aptClientLoc.setLocation("At client home");
+        AppointmentSnapshot aptNullStart = new AppointmentSnapshot(
+                UUID.randomUUID(), null, therapistUuid, null,
+                "No Start", "Hos klient", null, null, "CONFIRMED", null, null
+        );
+        AppointmentSnapshot aptClientLoc = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null,
+                "Client Loc", "At client home",
+                LocalDateTime.now().plusDays(1), LocalDateTime.now().plusDays(1).plusHours(1),
+                "CONFIRMED", null, null
+        );
         ClientProfile cpNoPostal = new ClientProfile(clientUuid, "Name", "1990-01-01", "Main St 1", "   ", "12345678", "a@b.dk");
         Mockito.when(clientProfileRepository.findAll()).thenReturn(List.of(cpNoPostal, cp2));
-        Mockito.when(aptRepo.findByTherapistUuid(therapistUuid)).thenReturn(List.of(aptNullStart, aptClientLoc));
+        Mockito.when(aptRepo.findSnapshotsByTherapistUuid(therapistUuid)).thenReturn(List.of(aptNullStart, aptClientLoc));
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(pp1));
 
         ClientTherapistHandshake activeHs = new ClientTherapistHandshake(clientUuid, "Name", therapistUuid, "Dr", "Org", "ACTIVE");
         Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of(activeHs));
-        Mockito.when(jeRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of());
-        Mockito.when(pclRepo.findByClientUuid(clientUuid)).thenReturn(List.of());
+        Mockito.when(jeRepo.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of());
+        Mockito.when(pclRepo.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of());
         cps.getTherapistOverview(therapistUuid);
         controller.getTherapistOverview(therapistUuid);
 
@@ -1121,33 +1126,52 @@ public class ClinicPlatformServiceTest {
         Mockito.when(providerProfileRepository.findAll()).thenReturn(List.of(pp1, pp2));
         Mockito.when(serviceRepository.findAll()).thenReturn(List.of(s1, s2));
 
-        Appointment aptNullLoc = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Null Loc", "SCHEDULED");
-        Appointment aptVideoLower = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Video Lower", "SCHEDULED");
-        aptVideoLower.setLocation("video session");
-        Appointment aptOnlineNullVideo = new Appointment(clientUuid, UUID.randomUUID(), LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Online Null Video", "SCHEDULED");
-        aptOnlineNullVideo.setLocation("online session");
-        Mockito.when(aptRepo.findByClientUuid(clientUuid)).thenReturn(List.of(aptNullLoc, aptVideoLower, aptOnlineNullVideo));
+        AppointmentSnapshot aptNullLoc = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Null Loc", null,
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptVideoLower = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Video Lower", "video session",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptOnlineNullVideo = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, UUID.randomUUID(), null, "Online Null Video", "online session",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        Mockito.when(aptRepo.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of(aptNullLoc, aptVideoLower, aptOnlineNullVideo));
         cps.getClientOverview(clientUuid);
 
         UUID unmappedTherapist = UUID.randomUUID();
         UUID unmappedClient = UUID.randomUUID();
         Mockito.when(providerProfileRepository.findByUserUuid(unmappedTherapist)).thenReturn(Optional.empty());
-        Appointment aptUnmappedKlient = new Appointment(unmappedClient, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Klient", "SCHEDULED");
-        aptUnmappedKlient.setLocation("Hos klient");
-        Appointment aptUnmappedOnline = new Appointment(unmappedClient, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Online", "SCHEDULED");
-        aptUnmappedOnline.setLocation("online");
-        Appointment aptUnmappedVideo = new Appointment(unmappedClient, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Video", "SCHEDULED");
-        aptUnmappedVideo.setLocation("video");
-        Appointment aptUnmappedNullLoc = new Appointment(unmappedClient, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "NullLoc", "SCHEDULED");
-        aptUnmappedNullLoc.setLocation(null);
+        AppointmentSnapshot aptUnmappedKlient = new AppointmentSnapshot(
+                UUID.randomUUID(), unmappedClient, unmappedTherapist, null, "Klient", "Hos klient",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptUnmappedOnline = new AppointmentSnapshot(
+                UUID.randomUUID(), unmappedClient, unmappedTherapist, null, "Online", "online",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptUnmappedVideo = new AppointmentSnapshot(
+                UUID.randomUUID(), unmappedClient, unmappedTherapist, null, "Video", "video",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptUnmappedNullLoc = new AppointmentSnapshot(
+                UUID.randomUUID(), unmappedClient, unmappedTherapist, null, "NullLoc", null,
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
         ClientProfile cpNullHome = new ClientProfile(clientUuid, "Name", "1990-01-01", null, null, "123", "a@b.dk");
         ClientProfile cpNullPostal = new ClientProfile(therapistUuid, "Name2", "1990-01-01", "Street 1", null, "123", "a@b.dk");
-        Appointment aptNullHomeKlient = new Appointment(clientUuid, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "NullHome", "SCHEDULED");
-        aptNullHomeKlient.setLocation("klient");
-        Appointment aptNullPostalKlient = new Appointment(therapistUuid, unmappedTherapist, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "NullPostal", "SCHEDULED");
-        aptNullPostalKlient.setLocation("klient");
+        AppointmentSnapshot aptNullHomeKlient = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, unmappedTherapist, null, "NullHome", "klient",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptNullPostalKlient = new AppointmentSnapshot(
+                UUID.randomUUID(), therapistUuid, unmappedTherapist, null, "NullPostal", "klient",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
         Mockito.when(clientProfileRepository.findAll()).thenReturn(List.of(cpNullHome, cpNullPostal));
-        Mockito.when(aptRepo.findByTherapistUuid(unmappedTherapist)).thenReturn(
+        Mockito.when(aptRepo.findSnapshotsByTherapistUuid(unmappedTherapist)).thenReturn(
                 List.of(aptUnmappedKlient, aptUnmappedOnline, aptUnmappedVideo, aptUnmappedNullLoc, aptNullHomeKlient, aptNullPostalKlient)
         );
         Mockito.when(handshakeRepository.findByTherapistUuid(unmappedTherapist)).thenReturn(List.of());
@@ -1317,23 +1341,31 @@ public class ClinicPlatformServiceTest {
         ppBlankVideo.setOrganisation(orgBlankVideo);
         Mockito.when(providerProfileRepository.findAll()).thenReturn(List.of(ppBlankVideo));
         Mockito.when(providerProfileRepository.findByUserUuid(therapistUuid)).thenReturn(Optional.of(ppBlankVideo));
-        Appointment aptOnlineBlankVideo = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Online", "SCHEDULED");
-        aptOnlineBlankVideo.setLocation("online");
-        Appointment aptRegularLoc = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Office", "SCHEDULED");
-        aptRegularLoc.setLocation("Kontor");
-        Mockito.when(aptRepo.findByClientUuid(clientUuid)).thenReturn(List.of(aptOnlineBlankVideo));
+        AppointmentSnapshot aptOnlineBlankVideo = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Online", "online",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        AppointmentSnapshot aptRegularLoc = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Office", "Kontor",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        Mockito.when(aptRepo.findSnapshotsByClientUuid(clientUuid)).thenReturn(List.of(aptOnlineBlankVideo));
         cps.getClientOverview(clientUuid);
 
         ClientProfile cpBlankHome = new ClientProfile(clientUuid, "Name", "1990-01-01", "   ", "2100", "123", "a@b.dk");
         Mockito.when(clientProfileRepository.findAll()).thenReturn(List.of(cpBlankHome));
-        Appointment aptKlientBlankHome = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Klient", "SCHEDULED");
-        aptKlientBlankHome.setLocation("klient");
-        Mockito.when(aptRepo.findByTherapistUuid(therapistUuid)).thenReturn(List.of(aptOnlineBlankVideo, aptRegularLoc, aptKlientBlankHome));
+        AppointmentSnapshot aptKlientBlankHome = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Klient", "klient",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        Mockito.when(aptRepo.findSnapshotsByTherapistUuid(therapistUuid)).thenReturn(List.of(aptOnlineBlankVideo, aptRegularLoc, aptKlientBlankHome));
         cps.getTherapistOverview(therapistUuid);
 
-        Appointment aptHjemmebesog = new Appointment(clientUuid, therapistUuid, LocalDateTime.now(), LocalDateTime.now().plusHours(1), "Hjemme", "SCHEDULED");
-        aptHjemmebesog.setLocation("hjemmebesøg");
-        Mockito.when(aptRepo.findByTherapistUuid(therapistUuid)).thenReturn(List.of(aptHjemmebesog));
+        AppointmentSnapshot aptHjemmebesog = new AppointmentSnapshot(
+                UUID.randomUUID(), clientUuid, therapistUuid, null, "Hjemme", "hjemmebesøg",
+                LocalDateTime.now(), LocalDateTime.now().plusHours(1), "SCHEDULED", null, null
+        );
+        Mockito.when(aptRepo.findSnapshotsByTherapistUuid(therapistUuid)).thenReturn(List.of(aptHjemmebesog));
         cps.getTherapistOverview(therapistUuid);
 
         Service svcNoProvNoOrg = new Service();
@@ -1367,8 +1399,6 @@ public class ClinicPlatformServiceTest {
                 therapistUuid.toString(), null, null, null
         ));
 
-        pp1.setUser(new UserEntity());
-        Assertions.assertNotNull(pp1.getUser());
         validOrg.setCvrNumber("87654321");
         Assertions.assertNull(cp1.getId());
         Assertions.assertNull(s1.getDescription());
@@ -1533,9 +1563,11 @@ public class ClinicPlatformServiceTest {
         hsExistingWithFields.setStatus("ACTIVE");
         hsExistingWithFields.setAllowedBranches("branch-1");
         hsExistingWithFields.setCustomRestrictions("NO_MOOD_SCORES,NO_PCL5_SCORES");
-        JournalEntry entryB1 = new JournalEntry("T", "C", 8, LocalDateTime.now(), clientUuid);
-        entryB1.setGitBranch("branch-1");
-        Mockito.when(jeRepo.findByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(entryB1));
+        JournalEntrySnapshot entryB1 = new JournalEntrySnapshot(
+                UUID.randomUUID(), "T", "C", 8, false, List.of(),
+                clientUuid, null, "branch-1", LocalDateTime.now(), null
+        );
+        Mockito.when(jeRepo.findSnapshotsByClientUuidOrderByTimestampDesc(clientUuid)).thenReturn(List.of(entryB1));
         Mockito.when(handshakeRepository.findByTherapistUuid(therapistUuid)).thenReturn(List.of(hsExistingWithFields));
         cps.getTherapistOverview(therapistUuid);
 
@@ -1798,7 +1830,16 @@ public class ClinicPlatformServiceTest {
                 List.of(activeServiceA, inactiveServiceA, personalServiceB, orgSharedService)
         );
         Mockito.when(serviceRepository.findById(activeServiceA.getId())).thenReturn(Optional.of(activeServiceA));
-        Mockito.doCallRealMethod().when(serviceRepository).findServiceById(any());
+        Mockito.doCallRealMethod().when(serviceRepository).findServiceSnapshotById(any());
+        Mockito.doCallRealMethod().when(providerProfileRepository).findProviderProfile(any());
+        Mockito.doCallRealMethod().when(handshakeRepository).findHandshake(any(), any());
+        ClientTherapistHandshake snapshotHs = new ClientTherapistHandshake(
+                therapistUuidB, "Klient B", therapistUuidA, "Behandler A", "Fælles Klinik", "ACTIVE"
+        );
+        snapshotHs.setId(UUID.randomUUID());
+        snapshotHs.setBranchRestrictions("main:NO_MOOD_SCORES");
+        Mockito.when(handshakeRepository.findByClientUuidAndTherapistUuid(therapistUuidB, therapistUuidA))
+                .thenReturn(Optional.of(snapshotHs));
 
         // Active-only filter without therapist filters globally
         Assertions.assertEquals(4, controller.getServices(null, false).getBody().size());
@@ -1815,8 +1856,12 @@ public class ClinicPlatformServiceTest {
         // Unknown therapist returns empty list without falling back to all services
         Assertions.assertTrue(controller.getServices(unknownTherapistUuid, true).getBody().isEmpty());
 
-        // Default port method delegates to findById
-        Assertions.assertTrue(serviceRepository.findServiceById(activeServiceA.getId()).isPresent());
+        // Default read-only port snapshot methods delegate cleanly
+        Assertions.assertTrue(serviceRepository.findServiceSnapshotById(activeServiceA.getId()).isPresent());
+        Assertions.assertTrue(providerProfileRepository.findProviderProfile(therapistUuidA).isPresent());
+        var hsSnap = handshakeRepository.findHandshake(therapistUuidB, therapistUuidA);
+        Assertions.assertTrue(hsSnap.isPresent());
+        Assertions.assertTrue(hsSnap.get().hasRestrictionForBranch("main", "NO_MOOD_SCORES"));
 
         // Overview excludes viewing user from providers list
         ClientOverviewDto overviewForA = controller.getClientOverview(therapistUuidA).getBody();

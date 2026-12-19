@@ -8,7 +8,9 @@ import com.platform.features.clinic.ClinicEntities.ProviderProfile;
 import com.platform.features.clinic.ClinicEntities.Service;
 import org.springframework.stereotype.Repository;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -24,8 +26,17 @@ interface OrganisationRepository extends BaseRepository<Organisation> {
 
 @Repository
 interface ProviderProfileRepository extends BaseRepository<ProviderProfile>, ProviderProfilePort {
-    @Override
     Optional<ProviderProfile> findByUserUuid(UUID userUuid);
+
+    @Override
+    default Optional<ProviderProfileSnapshot> findProviderProfile(UUID userUuid) {
+        return findByUserUuid(userUuid).map(p -> new ProviderProfileSnapshot(
+                p.getId(),
+                p.getUserUuid(),
+                p.getDisplayName(),
+                p.getWorkingHoursJson()
+        ));
+    }
 }
 
 @Repository
@@ -34,8 +45,13 @@ interface ServiceRepository extends BaseRepository<Service>, ServiceLookupPort {
     List<Service> findByOrganisationId(UUID organisationId);
 
     @Override
-    default Optional<Service> findServiceById(UUID id) {
-        return findById(id);
+    default Optional<ServiceSnapshot> findServiceSnapshotById(UUID id) {
+        return findById(id).map(s -> new ServiceSnapshot(
+                s.getId(),
+                s.getName(),
+                s.getDurationMinutes(),
+                s.getCurrency()
+        ));
     }
 }
 
@@ -43,7 +59,28 @@ interface ServiceRepository extends BaseRepository<Service>, ServiceLookupPort {
 interface HandshakeRepository extends BaseRepository<ClientTherapistHandshake>, HandshakePort {
     List<ClientTherapistHandshake> findByClientUuid(UUID clientUuid);
     List<ClientTherapistHandshake> findByTherapistUuid(UUID therapistUuid);
+    Optional<ClientTherapistHandshake> findByClientUuidAndTherapistUuid(UUID clientUuid, UUID therapistUuid);
 
     @Override
-    Optional<ClientTherapistHandshake> findByClientUuidAndTherapistUuid(UUID clientUuid, UUID therapistUuid);
+    default Optional<HandshakeSnapshot> findHandshake(UUID clientUuid, UUID therapistUuid) {
+        return findByClientUuidAndTherapistUuid(clientUuid, therapistUuid).map(HandshakeRepository::toSnapshot);
+    }
+
+    static HandshakeSnapshot toSnapshot(ClientTherapistHandshake hs) {
+        Map<String, List<String>> rawMap = hs.getBranchRestrictionsMap();
+        Map<String, List<String>> immutableBranchMap = new LinkedHashMap<>();
+        rawMap.forEach((k, v) -> immutableBranchMap.put(k, List.copyOf(v)));
+        return new HandshakeSnapshot(
+                hs.getId(),
+                hs.getClientUuid(),
+                hs.getTherapistUuid(),
+                hs.getStatus(),
+                hs.isCurrentlyValid(),
+                hs.getHistoryStartDate(),
+                hs.getHistoryEndDate(),
+                hs.getAllowedBranchesList(),
+                hs.getCustomRestrictionsList(),
+                immutableBranchMap
+        );
+    }
 }

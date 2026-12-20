@@ -121,7 +121,7 @@ public final class UserFeature {
      */
     @Entity(name = "UserEntity")
     @Table(name = "app_users")
-    public static class UserEntity implements Identifiable {
+    static class UserEntity implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)

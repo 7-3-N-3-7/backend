@@ -9,8 +9,8 @@ import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
 import com.platform.core.BaseWebCore.BaseController;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
-import com.platform.features.clinic.ClinicEntities.ClientTherapistHandshake;
 import com.platform.features.clinic.HandshakePort;
+import com.platform.features.clinic.HandshakePort.HandshakeSnapshot;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -208,7 +208,7 @@ public final class JournalFeature {
             String gitCommitHash,
             LocalDateTime createdAt
     ) implements HasId {
-        public static TherapistClinicalNoteDto fromEntity(TherapistClinicalNote entity) {
+        static TherapistClinicalNoteDto fromEntity(TherapistClinicalNote entity) {
             return new TherapistClinicalNoteDto(
                     entity.getId(),
                     entity.getClientUuid(),
@@ -231,7 +231,7 @@ public final class JournalFeature {
             String note,
             LocalDateTime timestamp
     ) implements HasId {
-        public static TherapistNoteDto fromEntity(TherapistNote entity) {
+        static TherapistNoteDto fromEntity(TherapistNote entity) {
             return new TherapistNoteDto(
                     entity.getId(),
                     entity.getClientUuid(),
@@ -290,7 +290,7 @@ public final class JournalFeature {
 
     @Entity(name = "JournalEntry")
     @Table(name = "journal_entries")
-    public static class JournalEntry implements Identifiable {
+    static class JournalEntry implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -436,7 +436,7 @@ public final class JournalFeature {
 
     @Entity(name = "TherapistClinicalNote")
     @Table(name = "therapist_clinical_notes")
-    public static class TherapistClinicalNote implements Identifiable {
+    static class TherapistClinicalNote implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -544,7 +544,7 @@ public final class JournalFeature {
 
     @Entity(name = "TherapistNote")
     @Table(name = "therapist_notes")
-    public static class TherapistNote implements Identifiable {
+    static class TherapistNote implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -590,8 +590,23 @@ public final class JournalFeature {
     // 3. JGIT INFRASTRUCTURE SERVICE (Immutable SHA-1 Audit Trail)
     // =========================================================================
 
+    public record AuditCommitDto(
+            String commitHash,
+            String fullHash,
+            String branch,
+            String message,
+            String author,
+            String timestamp,
+            String snapshot
+    ) {}
+
+    public interface JournalAuditPort {
+        String recordAuditEntry(String patientId, String content, String commitMessage, String authorName) throws Exception;
+        List<AuditCommitDto> readPublicAuditHistory(String patientId);
+    }
+
     @Service
-    public static class JournalGitService {
+    static class JournalGitService implements JournalAuditPort {
 
         private static final Logger log = LoggerFactory.getLogger(JournalGitService.class);
 
@@ -820,6 +835,26 @@ public final class JournalFeature {
             return git;
         }
 
+        @Override
+        public String recordAuditEntry(String patientId, String content, String commitMessage, String authorName) throws Exception {
+            return commitJournalEntryWithHash(patientId, content, commitMessage, authorName);
+        }
+
+        @Override
+        public List<AuditCommitDto> readPublicAuditHistory(String patientId) {
+            return getCommitHistory(patientId, false, JournalFeature::filterInternalNotes).stream()
+                    .map(c -> new AuditCommitDto(
+                            c.get("commitHash"),
+                            c.get("fullHash"),
+                            c.get("branch"),
+                            c.get("message"),
+                            c.get("author"),
+                            c.get("timestamp"),
+                            c.get("snapshot")
+                    ))
+                    .toList();
+        }
+
         @PreDestroy
         public void close() {
             if (git != null) {
@@ -832,14 +867,50 @@ public final class JournalFeature {
     // 3. REPOSITORIES & PORTS (Package-Private Repositories + Public Port)
     // =========================================================================
 
+    public record JournalEntrySnapshot(
+            UUID id,
+            String title,
+            String content,
+            Integer moodRating,
+            Boolean sharedWithTherapists,
+            List<UUID> sharedTherapistUuids,
+            UUID clientUuid,
+            UUID appointmentId,
+            String gitBranch,
+            LocalDateTime timestamp,
+            String gitCommitHash
+    ) {
+        public JournalEntrySnapshot {
+            sharedTherapistUuids = sharedTherapistUuids == null ? List.of() : List.copyOf(sharedTherapistUuids);
+        }
+    }
+
     public interface JournalPort {
-        List<JournalEntry> findByClientUuidOrderByTimestampDesc(UUID clientUuid);
+        List<JournalEntrySnapshot> findSnapshotsByClientUuidOrderByTimestampDesc(UUID clientUuid);
     }
 
     @org.springframework.stereotype.Repository
     interface JournalEntryRepository extends BaseRepository<JournalEntry>, JournalPort {
-        @Override
         List<JournalEntry> findByClientUuidOrderByTimestampDesc(UUID clientUuid);
+
+        @Override
+        default List<JournalEntrySnapshot> findSnapshotsByClientUuidOrderByTimestampDesc(UUID clientUuid) {
+            return findByClientUuidOrderByTimestampDesc(clientUuid).stream()
+                    .map(e -> new JournalEntrySnapshot(
+                            e.getId(),
+                            e.getTitle(),
+                            e.getContent(),
+                            e.getMoodRating(),
+                            e.getSharedWithTherapists(),
+                            e.getSharedTherapistUuids(),
+                            e.getClientUuid(),
+                            e.getAppointmentId(),
+                            e.getGitBranch(),
+                            e.getTimestamp(),
+                            e.getGitCommitHash()
+                    ))
+                    .toList();
+        }
     }
 
     @org.springframework.stereotype.Repository
@@ -1116,13 +1187,13 @@ public final class JournalFeature {
 
             LocalDate historyStartDate = null;
             LocalDate historyEndDate = null;
-            ClientTherapistHandshake activeHandshake = null;
+            HandshakeSnapshot activeHandshake = null;
 
             if (isTherapist && callerUuid != null && !callerUuid.equals(clientUuid)) {
                 if (handshakeRepository != null) {
-                    Optional<ClientTherapistHandshake> hsOpt = handshakeRepository
-                            .findByClientUuidAndTherapistUuid(clientUuid, callerUuid)
-                            .filter(ClientTherapistHandshake::isCurrentlyValid);
+                    Optional<HandshakeSnapshot> hsOpt = handshakeRepository
+                            .findHandshake(clientUuid, callerUuid)
+                            .filter(HandshakeSnapshot::currentlyValid);
 
                     if (hsOpt.isEmpty()) {
                         return new ClientJournalBundleDto(
@@ -1139,14 +1210,14 @@ public final class JournalFeature {
                     }
 
                     activeHandshake = hsOpt.get();
-                    historyStartDate = activeHandshake.findHistoryStartDate().orElse(null);
-                    historyEndDate = activeHandshake.findHistoryEndDate().orElse(null);
+                    historyStartDate = activeHandshake.historyStartDate();
+                    historyEndDate = activeHandshake.historyEndDate();
                 }
             }
 
             List<JournalEntry> entries = journalEntryRepository.findByClientUuidOrderByTimestampDesc(clientUuid);
             if (isTherapist && callerUuid != null && !clientUuid.equals(callerUuid)) {
-                final ClientTherapistHandshake hsFilter = activeHandshake;
+                final HandshakeSnapshot hsFilter = activeHandshake;
                 entries = entries.stream()
                         .filter(e -> e.isVisibleToTherapist(callerUuid))
                         .filter(e -> hsFilter == null || hsFilter.isBranchAllowed(e.getGitBranch()))
@@ -1205,9 +1276,9 @@ public final class JournalFeature {
                     clientUuid,
                     entryDtos,
                     noteDtos,
-                    activeHandshake != null ? activeHandshake.getAllowedBranchesList() : null,
-                    activeHandshake != null ? activeHandshake.getCustomRestrictionsList() : null,
-                    activeHandshake != null ? activeHandshake.getBranchRestrictionsMap() : null,
+                    activeHandshake != null ? activeHandshake.allowedBranches() : null,
+                    activeHandshake != null ? activeHandshake.customRestrictions() : null,
+                    activeHandshake != null ? activeHandshake.branchRestrictions() : null,
                     hasHistoryFilter ? Boolean.TRUE : null,
                     historyStartDate != null ? historyStartDate.toString() : null,
                     historyEndDate != null ? historyEndDate.toString() : null
@@ -1224,18 +1295,18 @@ public final class JournalFeature {
 
             if (isTherapist && callerUuid != null && !callerUuid.equals(clientUuid)) {
                 if (handshakeRepository != null) {
-                    Optional<ClientTherapistHandshake> hsOpt = handshakeRepository
-                            .findByClientUuidAndTherapistUuid(clientUuid, callerUuid)
-                            .filter(ClientTherapistHandshake::isCurrentlyValid);
+                    Optional<HandshakeSnapshot> hsOpt = handshakeRepository
+                            .findHandshake(clientUuid, callerUuid)
+                            .filter(HandshakeSnapshot::currentlyValid);
 
                     if (hsOpt.isEmpty()) {
                         return List.of();
                     }
 
-                    ClientTherapistHandshake hs = hsOpt.get();
-                    historyStartDate = hs.findHistoryStartDate().orElse(null);
-                    historyEndDate = hs.findHistoryEndDate().orElse(null);
-                    allowedBranches = hs.getAllowedBranchesList();
+                    HandshakeSnapshot hs = hsOpt.get();
+                    historyStartDate = hs.historyStartDate();
+                    historyEndDate = hs.historyEndDate();
+                    allowedBranches = hs.allowedBranches();
                 }
             }
 

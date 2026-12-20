@@ -2,7 +2,6 @@ package com.platform.features.clinic;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.platform.core.BaseDomainCore.Identifiable;
-import com.platform.features.user.UserFeature.UserEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -10,7 +9,6 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
-import jakarta.persistence.OneToOne;
 import jakarta.persistence.Table;
 
 import java.time.Instant;
@@ -30,13 +28,13 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
-public final class ClinicEntities {
+final class ClinicEntities {
 
     private ClinicEntities() {}
 
     @Entity(name = "ClientProfile")
     @Table(name = "client_profiles")
-    public static class ClientProfile implements Identifiable {
+    static class ClientProfile implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -102,7 +100,7 @@ public final class ClinicEntities {
 
     @Entity(name = "Organisation")
     @Table(name = "organisations")
-    public static class Organisation implements Identifiable {
+    static class Organisation implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -202,15 +200,11 @@ public final class ClinicEntities {
 
     @Entity(name = "ProviderProfile")
     @Table(name = "provider_profiles")
-    public static class ProviderProfile implements Identifiable {
+    static class ProviderProfile implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
         private UUID id;
-
-        @OneToOne
-        @JoinColumn(name = "user_id", referencedColumnName = "id", nullable = true)
-        private UserEntity user;
 
         @Column(name = "user_uuid")
         private UUID userUuid;
@@ -241,9 +235,6 @@ public final class ClinicEntities {
 
         @Override public UUID getId() { return id; }
         @Override public void setId(UUID id) { this.id = id; }
-
-        public UserEntity getUser() { return user; }
-        public void setUser(UserEntity user) { this.user = user; }
 
         public UUID getUserUuid() { return userUuid; }
         public void setUserUuid(UUID userUuid) { this.userUuid = userUuid; }
@@ -304,7 +295,7 @@ public final class ClinicEntities {
 
     @Entity(name = "Service")
     @Table(name = "services")
-    public static class Service implements Identifiable {
+    static class Service implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)
@@ -395,7 +386,7 @@ public final class ClinicEntities {
 
     @Entity(name = "ClientTherapistHandshake")
     @Table(name = "client_therapist_handshakes")
-    public static class ClientTherapistHandshake implements Identifiable {
+    static class ClientTherapistHandshake implements Identifiable {
 
         @Id
         @GeneratedValue(strategy = GenerationType.UUID)

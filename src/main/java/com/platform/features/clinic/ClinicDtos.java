@@ -43,7 +43,7 @@ public final class ClinicDtos {
             String iban,
             String currency
     ) implements HasId {
-        public static OrganisationDto fromEntity(Organisation org) {
+        static OrganisationDto fromEntity(Organisation org) {
             return new OrganisationDto(
                     org.getId(),
                     org.getCvrNumber(),
@@ -72,7 +72,7 @@ public final class ClinicDtos {
             String iban,
             String currency
     ) implements HasId {
-        public static ProviderProfileDto fromEntity(ProviderProfile profile) {
+        static ProviderProfileDto fromEntity(ProviderProfile profile) {
             Organisation org = profile.getOrganisation();
             return new ProviderProfileDto(
                     profile.getId(),
@@ -104,7 +104,7 @@ public final class ClinicDtos {
             String currency,
             Boolean isActive
     ) implements HasId {
-        public static ServiceDto fromEntity(Service svc) {
+        static ServiceDto fromEntity(Service svc) {
             return new ServiceDto(
                     svc.getId(),
                     svc.getProvider() != null ? svc.getProvider().getId() : null,
@@ -141,7 +141,7 @@ public final class ClinicDtos {
             String customRestrictions,
             String branchRestrictions
     ) implements HasId {
-        public static ClientTherapistHandshakeDto fromEntity(ClientTherapistHandshake hs) {
+        static ClientTherapistHandshakeDto fromEntity(ClientTherapistHandshake hs) {
             return new ClientTherapistHandshakeDto(
                     hs.getId(),
                     hs.getClientUuid(),

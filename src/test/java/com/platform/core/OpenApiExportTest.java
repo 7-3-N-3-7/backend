@@ -1,20 +1,22 @@
 package com.platform.core;
 
-import com.fasterxml.jackson.core.util.DefaultIndenter;
-import com.fasterxml.jackson.core.util.DefaultPrettyPrinter;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
+import tools.jackson.core.util.DefaultIndenter;
+import tools.jackson.core.util.DefaultPrettyPrinter;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import com.platform.features.i18n.I18nSteps;
 import org.junit.jupiter.api.Test;
 import org.redisson.spring.starter.RedissonAutoConfigurationV2;
+import org.redisson.spring.starter.RedissonAutoConfigurationV4;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.autoconfigure.data.mongo.MongoDataAutoConfiguration;
-import org.springframework.boot.autoconfigure.data.mongo.MongoRepositoriesAutoConfiguration;
-import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
-import org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.data.mongodb.autoconfigure.DataMongoAutoConfiguration;
+import org.springframework.boot.data.mongodb.autoconfigure.DataMongoRepositoriesAutoConfiguration;
+import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
+import org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -42,9 +44,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({I18nSteps.I18nMockConfig.class, OpenApiExportTest.MockJwtConfig.class})
 @EnableAutoConfiguration(exclude = {
     MongoAutoConfiguration.class,
-    MongoDataAutoConfiguration.class,
-    MongoRepositoriesAutoConfiguration.class,
+    DataMongoAutoConfiguration.class,
+    DataMongoRepositoriesAutoConfiguration.class,
     RedissonAutoConfigurationV2.class,
+    RedissonAutoConfigurationV4.class,
     KafkaAutoConfiguration.class
 })
 class OpenApiExportTest {
@@ -71,13 +74,14 @@ class OpenApiExportTest {
 
         String rawJson = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
 
-        ObjectMapper mapper = new ObjectMapper()
-                .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
+        ObjectMapper mapper = JsonMapper.builder()
+                .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true)
+                .build();
         Object parsed = mapper.readValue(rawJson, Object.class);
         DefaultPrettyPrinter printer = new DefaultPrettyPrinter()
                 .withObjectIndenter(new DefaultIndenter("  ", "\n"))
                 .withArrayIndenter(new DefaultIndenter("  ", "\n"));
-        String deterministicJson = mapper.writer(printer).writeValueAsString(parsed)
+        String deterministicJson = mapper.writer().with(printer).writeValueAsString(parsed)
                 .replace("\r\n", "\n") + "\n";
 
         Path outputDir = Files.exists(Path.of("backend", "pom.xml"))

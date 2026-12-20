@@ -676,7 +676,8 @@ public class ClinicPlatformServiceTest {
                 .build();
         var malformedAuth = secConfig.jwtAuthenticationConverter().convert(malformedRealmJwt);
         Assertions.assertNotNull(malformedAuth);
-        Assertions.assertTrue(malformedAuth.getAuthorities().isEmpty());
+        Assertions.assertTrue(malformedAuth.getAuthorities().stream()
+                .noneMatch(a -> a.getAuthority() != null && a.getAuthority().startsWith("ROLE_")));
 
         OncePerRequestFilter bffFilter = ReflectionTestUtils.invokeMethod(secConfig, "bffSessionHeaderFilter");
         org.springframework.mock.web.MockHttpServletRequest mockReq = new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/v1/clinic/me");

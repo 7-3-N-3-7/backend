@@ -1,6 +1,7 @@
 package com.platform.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -52,7 +53,7 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
     public static final long MAX_CLOCK_SKEW_SECONDS = 300L;
     private static final String HMAC_ALGORITHM = "HmacSHA256";
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new JsonMapper();
 
     @Value("${app.openapi.public-enabled:true}")
     private boolean openapiPublicEnabled = true;

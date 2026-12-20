@@ -311,10 +311,14 @@ class UserServiceTest {
         ViewControllerRegistry viewRegistry = mock(ViewControllerRegistry.class);
         secCfg.addViewControllers(viewRegistry);
 
-        assertTrue(secCfg.jwtAuthenticationConverter().convert(nullRealmJwt).getAuthorities().isEmpty());
-        assertTrue(secCfg.jwtAuthenticationConverter().convert(nonListRolesJwt).getAuthorities().isEmpty());
-        assertFalse(secCfg.jwtAuthenticationConverter().convert(fullJwt).getAuthorities().isEmpty());
-        assertFalse(secCfg.jwtAuthenticationConverter().convert(plainRoleJwt).getAuthorities().isEmpty());
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(nullRealmJwt).getAuthorities().stream()
+                .noneMatch(a -> a.getAuthority() != null && a.getAuthority().startsWith("ROLE_")));
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(nonListRolesJwt).getAuthorities().stream()
+                .noneMatch(a -> a.getAuthority() != null && a.getAuthority().startsWith("ROLE_")));
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(fullJwt).getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority() != null && a.getAuthority().startsWith("ROLE_")));
+        assertTrue(secCfg.jwtAuthenticationConverter().convert(plainRoleJwt).getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority() != null && a.getAuthority().startsWith("ROLE_")));
 
         OncePerRequestFilter bffFilter = ReflectionTestUtils.invokeMethod(secCfg, "bffSessionHeaderFilter");
         Boolean shouldNotFilterErr = ReflectionTestUtils.invokeMethod(bffFilter, "shouldNotFilterErrorDispatch");

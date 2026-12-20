@@ -7,6 +7,8 @@ import com.platform.core.BaseDomainCore.BaseService;
 import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
 import com.platform.core.BaseDomainCore.Identifiable;
+import com.platform.core.GitBranchStorage;
+import com.platform.core.GitBranchStorage.BranchCommit;
 import com.platform.core.BaseWebCore.BaseController;
 import com.platform.features.appointment.AppointmentFeature.AppointmentPort;
 import com.platform.features.clinic.HandshakePort;
@@ -614,26 +616,15 @@ public final class JournalFeature {
         private String repoPath;
 
         private Git git;
-        private final ReentrantLock gitWriteLock = new ReentrantLock();
-        private final Map<String, List<Map<String, String>>> historyCache = new ConcurrentHashMap<>();
+        private final GitBranchStorage branchStorage = new GitBranchStorage();
+        private final Map<String, List<Map<String, String>>> historyCache =
+                GitBranchStorage.createBoundedCache(GitBranchStorage.MAX_CACHE_ENTRIES);
 
         @PostConstruct
         public void init() {
             try {
-                File repoDir = new File(repoPath);
-                File gitDir = new File(repoDir, ".git");
-                if (!gitDir.exists()) {
-                    Files.createDirectories(Path.of(repoPath));
-                    git = Git.init().setDirectory(repoDir).call();
-                    log.info("Initialized new Git repository at {}", repoDir.getAbsolutePath());
-                } else {
-                    Repository repository = new FileRepositoryBuilder()
-                            .setGitDir(gitDir)
-                            .readEnvironment()
-                            .build();
-                    git = new Git(repository);
-                    log.info("Loaded existing Git repository at {}", repoDir.getAbsolutePath());
-                }
+                git = branchStorage.initRepository(repoPath);
+                log.info("Initialized production JGit journal repository at {}", new File(repoPath).getAbsolutePath());
             } catch (IOException | GitAPIException e) {
                 log.error("Failed to initialize Git repository for journals", e);
                 throw new RuntimeException("Git repository initialization failed", e);
@@ -645,46 +636,63 @@ public final class JournalFeature {
         }
 
         public String commitJournalEntryWithHash(String patientId, String entryContent, String commitMessage, String authorName) {
-            return commitJournalEntryWithHash(patientId, entryContent, commitMessage, authorName, "main");
+            return commitJournalEntryWithHash(patientId, entryContent, commitMessage, authorName, GitBranchStorage.DEFAULT_BRANCH);
         }
 
         public String commitJournalEntryWithHash(String patientId, String entryContent, String commitMessage, String authorName, String branchName) {
-            gitWriteLock.lock();
+            String effectiveBranch = resolveTargetBranch(branchName, commitMessage);
+            String taggedMessage = commitMessage != null && commitMessage.startsWith("[Branch:")
+                    ? commitMessage
+                    : "[Branch: " + effectiveBranch + "] " + Objects.requireNonNullElse(commitMessage, "Journal commit");
             try {
-                String effectiveBranch = (branchName != null && !branchName.isBlank()) ? branchName.trim() : "main";
-                String taggedMessage = commitMessage != null && commitMessage.startsWith("[Branch:")
-                        ? commitMessage
-                        : "[Branch: " + effectiveBranch + "] " + Objects.requireNonNullElse(commitMessage, "Journal commit");
-                File entryFile = new File(repoPath, patientId + ".md");
-                Files.writeString(entryFile.toPath(), entryContent + "\n\n",
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND);
-
-                git.add().addFilepattern(patientId + ".md").call();
-                RevCommit commit = git.commit()
-                        .setSign(false)
-                        .setAuthor(Objects.requireNonNullElse(authorName, "Platform Audit"), "audit@platform.local")
-                        .setMessage(taggedMessage)
-                        .call();
-
-                log.info("Committed journal entry for patient {} on branch {}", patientId, effectiveBranch);
+                String shortHash = branchStorage.appendAndCommit(
+                        git,
+                        effectiveBranch,
+                        Map.of(patientId + ".md", entryContent + "\n\n"),
+                        Objects.requireNonNullElse(authorName, "Platform Audit"),
+                        "audit@platform.local",
+                        taggedMessage
+                );
+                log.info("Committed journal entry for patient {} on real Git branch refs/heads/{}", patientId, effectiveBranch);
                 historyCache.keySet().removeIf(key -> key.startsWith(patientId + ":"));
-                return commit.getName().substring(0, 8);
-            } catch (IOException | GitAPIException e) {
+                return shortHash;
+            } catch (IOException | RuntimeException e) {
                 log.error("Failed to commit journal entry for patient " + patientId, e);
                 throw new RuntimeException("Commit failed", e);
-            } finally {
-                gitWriteLock.unlock();
+            }
+        }
+
+        private static String resolveTargetBranch(String branchName, String commitMessage) {
+            if (branchName != null && !branchName.isBlank()) {
+                return GitBranchStorage.normalizeBranchName(branchName);
+            }
+            if (commitMessage != null && commitMessage.startsWith("[Branch:")) {
+                return GitBranchStorage.normalizeBranchName(extractBranchFromMessage(commitMessage));
+            }
+            return GitBranchStorage.DEFAULT_BRANCH;
+        }
+
+        public List<String> listBranches() {
+            try {
+                return branchStorage.listBranches(git);
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to list journal Git branches", e);
             }
         }
 
         public String readJournalEntry(String patientId) {
             try {
-                File entryFile = new File(repoPath, patientId + ".md");
-                if (!entryFile.exists()) return "";
-                return Files.readString(entryFile.toPath());
-            } catch (IOException e) {
+                return branchStorage.readFileAcrossBranches(git, patientId + ".md");
+            } catch (IOException | RuntimeException e) {
                 throw new RuntimeException("Failed to read journal", e);
+            }
+        }
+
+        public String readJournalEntry(String patientId, String branchName) {
+            try {
+                return branchStorage.readFileFromBranch(git, branchName, patientId + ".md");
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to read journal branch", e);
             }
         }
 
@@ -698,7 +706,7 @@ public final class JournalFeature {
                     }
                 }
             }
-            return "main";
+            return GitBranchStorage.DEFAULT_BRANCH;
         }
 
         public List<Map<String, String>> getCommitHistory(
@@ -706,7 +714,19 @@ public final class JournalFeature {
                 boolean isTherapist,
                 BiFunction<String, Boolean, String> contentFilter
         ) {
-            String cacheKey = patientId + ":" + isTherapist;
+            return getCommitHistoryForBranches(patientId, isTherapist, contentFilter, null);
+        }
+
+        private List<Map<String, String>> getCommitHistoryForBranches(
+                String patientId,
+                boolean isTherapist,
+                BiFunction<String, Boolean, String> contentFilter,
+                List<String> allowedBranches
+        ) {
+            boolean hasBranchFilter = allowedBranches != null && !allowedBranches.isEmpty();
+            String cacheKey = hasBranchFilter
+                    ? patientId + ":" + isTherapist + ":" + String.join(",", allowedBranches)
+                    : patientId + ":" + isTherapist;
             List<Map<String, String>> cached = historyCache.get(cacheKey);
             if (cached != null) {
                 return cached;
@@ -714,16 +734,12 @@ public final class JournalFeature {
 
             List<Map<String, String>> history = new ArrayList<>();
             String fileName = patientId + ".md";
-            File entryFile = new File(repoPath, fileName);
-            if (!entryFile.exists()) {
-                return history;
-            }
             try {
-                Iterable<RevCommit> commits = git.log().addPath(fileName).call();
-                Repository repository = git.getRepository();
-                for (RevCommit commit : commits) {
+                List<BranchCommit> commits = branchStorage.readBranchCommits(git, fileName, allowedBranches);
+                for (BranchCommit record : commits) {
+                    RevCommit commit = record.commit();
                     String fullMsg = commit.getFullMessage();
-                    String branch = extractBranchFromMessage(fullMsg);
+                    String branch = record.branch();
                     String strippedMsg = fullMsg != null && fullMsg.startsWith("[Branch:") && fullMsg.indexOf(']') > 0
                             ? fullMsg.substring(fullMsg.indexOf(']') + 1).trim()
                             : fullMsg;
@@ -735,11 +751,10 @@ public final class JournalFeature {
                         }
                     }
 
-                    // Trin 3: Læs fil-snapshot på commit-tidspunktet og anvend rollebaseret indholdsfiltrering
-                    String rawSnapshot = readBlobAtCommit(repository, commit, fileName);
+                    // Trin 3: Læs isoleret branch-snapshot og anvend rollebaseret indholdsfiltrering
                     String visibleSnapshot = contentFilter != null
-                            ? contentFilter.apply(rawSnapshot, isTherapist)
-                            : filterInternalNotes(rawSnapshot, isTherapist);
+                            ? contentFilter.apply(record.snapshot(), isTherapist)
+                            : filterInternalNotes(record.snapshot(), isTherapist);
                     Map<String, String> item = new LinkedHashMap<>();
                     item.put("commitHash", commit.getName().substring(0, 8));
                     item.put("fullHash", commit.getName());
@@ -766,20 +781,14 @@ public final class JournalFeature {
                 String therapistId,
                 List<String> allowedBranches
         ) {
-            List<Map<String, String>> fullHistory = getCommitHistory(patientId, isTherapist, contentFilter);
-            boolean hasBranchFilter = allowedBranches != null && !allowedBranches.isEmpty();
-            if (historyStartDate == null && historyEndDate == null && !hasBranchFilter) {
-                return fullHistory;
+            List<Map<String, String>> branchScopedHistory =
+                    getCommitHistoryForBranches(patientId, isTherapist, contentFilter, allowedBranches);
+            if (historyStartDate == null && historyEndDate == null) {
+                return branchScopedHistory;
             }
 
             List<Map<String, String>> filtered = new ArrayList<>();
-            for (Map<String, String> item : fullHistory) {
-                if (hasBranchFilter) {
-                    String commitBranch = item.getOrDefault("branch", "main");
-                    if (!allowedBranches.contains(commitBranch)) {
-                        continue;
-                    }
-                }
+            for (Map<String, String> item : branchScopedHistory) {
                 String ts = item.get("timestamp");
                 if (ts != null) {
                     try {
@@ -818,17 +827,7 @@ public final class JournalFeature {
         }
 
         private String readBlobAtCommit(Repository repository, RevCommit commit, String fileName) throws IOException {
-            try (TreeWalk treeWalk = new TreeWalk(repository)) {
-                treeWalk.addTree(commit.getTree());
-                treeWalk.setRecursive(true);
-                treeWalk.setFilter(PathFilter.create(fileName));
-                if (treeWalk.next()) {
-                    ObjectId objectId = treeWalk.getObjectId(0);
-                    ObjectLoader loader = repository.open(objectId);
-                    return new String(loader.getBytes(), StandardCharsets.UTF_8);
-                }
-                return "";
-            }
+            return GitBranchStorage.readBlobAtCommit(repository, commit, fileName);
         }
 
         public Git getGit() {
@@ -857,9 +856,7 @@ public final class JournalFeature {
 
         @PreDestroy
         public void close() {
-            if (git != null) {
-                git.close();
-            }
+            branchStorage.close(git);
         }
     }
 

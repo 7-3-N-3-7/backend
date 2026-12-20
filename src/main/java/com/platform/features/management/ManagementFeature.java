@@ -199,6 +199,8 @@ public final class ManagementFeature {
             );
         }
 
+        // Overrides BaseService's readOnly=true transaction because first access lazily seeds default KPIs
+        // when the table is empty (note: findAllPaged does not trigger lazy seeding).
         @Override
         @Transactional
         public List<ManagementKpiDto> findAll() {
@@ -226,6 +228,9 @@ public final class ManagementFeature {
             super(service);
         }
 
+        // Enforces ADMIN/MANAGEMENT RBAC across all inherited BaseController endpoints.
+        // SECURITY CAVEAT: null Authentication is permitted solely for direct unit tests without a
+        // SecurityContext; HTTP security relies on SecurityConfig requiring authentication on this path.
         private void requireManagementAccess() {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth == null) {

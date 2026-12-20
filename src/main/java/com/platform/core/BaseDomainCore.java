@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * @Spejler: frontend/src/core/baseDomainCore.ts
  *
  * FORMÅL (Til Censor, Vejleder & Nykommende Udviklere):
- * Denne klasse udgør fundamentet for alle 7 vertikale feature-slices i `com.platform.features.*`.
+ * Denne klasse udgør fundamentet for de 7 active core vertical slices (plus out-of-scope finance) i `com.platform.features.*`.
  * Ved at samle tværgående domæne-, persistens- og fejlhåndteringsabstraktioner i én fil
  * elimineres gentaget CRUD-, transaktions- og fejlhåndteringskode på tværs af applikationen
  * efter Layer Supertype-mønstret (Fowler).
@@ -185,6 +185,8 @@ public final class BaseDomainCore {
      * @param <Entity> Intern JPA-entitetstype, der implementerer [Interface: Identifiable]
      * @param <DTO>    Ekstern datakontrakt, typisk en Java [Record/DTO], der implementerer [Interface: HasId]
      */
+    // Default read-only transactions optimize Hibernate flush behavior; write methods override
+    // with @Transactional, and lock-coordinated writes must opt out via Propagation.NOT_SUPPORTED.
     @Transactional(readOnly = true)
     public static abstract class BaseService<Entity extends Identifiable, DTO extends HasId> {
 
@@ -201,6 +203,8 @@ public final class BaseDomainCore {
         protected abstract Entity toEntity(DTO dto);
 
         /** #mergeEntity(existingEntity, dto) — Fletter ændringer fra `dto` ind i `existingEntity` og bevarer dens `id`. */
+        // Full-replacement merge: reconstructs the entity from the DTO while preserving the DB id.
+        // Slices with server-managed fields (e.g., audit hashes, timestamps) must override this method.
         protected Entity mergeEntity(Entity existingEntity, DTO dto) {
             Entity updatedEntity = toEntity(dto);
             updatedEntity.setId(existingEntity.getId());

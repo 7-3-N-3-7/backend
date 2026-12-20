@@ -14,6 +14,10 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+/**
+ * Dual-mode event publisher: records every event in a thread-safe in-memory buffer for inspection/tests
+ * and forwards JSON payloads to Kafka whenever a KafkaTemplate bean is configured.
+ */
 @Service
 public class PlatformEventService {
 
@@ -42,6 +46,8 @@ public class PlatformEventService {
         return kafkaTemplate != null;
     }
 
+    // Best-effort async Kafka publish keyed by payloadId (per-entity ordering). Serialization and broker
+    // failures are logged rather than thrown so Kafka outages never roll back committed domain writes.
     public void publishEvent(String topic, String action, String payloadId, Map<String, Object> metadata) {
         PublishedEvent event = new PublishedEvent(topic, action, payloadId, metadata);
         publishedEvents.add(event);

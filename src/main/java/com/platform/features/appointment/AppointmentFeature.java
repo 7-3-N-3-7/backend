@@ -357,7 +357,7 @@ public final class AppointmentFeature {
     }
 
     // =========================================================================
-    // 2. TIMEFOLD SOLVER (Public)
+    // 2B. TIMEFOLD SOLVER (Public)
     // =========================================================================
 
     @Service
@@ -370,6 +370,7 @@ public final class AppointmentFeature {
         private static final Pattern HOURS_RANGE_PATTERN = Pattern.compile("(\\d{2}:\\d{2})\\s*-\\s*(\\d{2}:\\d{2})");
 
         public record TimeWindowFact(@PlanningId String id, int startMinute, int endMinute) {
+            // Represents midnight end-of-day ("24:00" or next-day 00:00) as minute 1440 so late intervals validate cleanly.
             public boolean contains(LocalDateTime startTime, LocalDateTime endTime) {
                 if (startTime == null || endTime == null) {
                     return false;
@@ -523,6 +524,10 @@ public final class AppointmentFeature {
             public void setScore(HardSoftScore score) { this.score = score; }
         }
 
+        // Hard penalties: overlap (-100) > past (-50) > outside working hours (-10).
+        // Soft score: -1 per 15 min from preferred start (capped at -1000) and +12 for back-to-back
+        // adjacency (worth 3h of preference distance to pack schedules).
+        // IMPORTANT: keep these exact weights synchronized with evaluateCandidateSlot().
         public static class BookingConstraintProvider implements ConstraintProvider {
             @Override
             public Constraint[] defineConstraints(ConstraintFactory factory) {
@@ -600,6 +605,8 @@ public final class AppointmentFeature {
 
         private final SolverFactory<TherapistScheduleSolution> solverFactory;
 
+        // Tight termination limits (120ms max / 40ms unimproved) keep synchronous HTTP latency bounded
+        // since single-assignment slot optimization converges within a few milliseconds.
         public TimefoldBookingService() {
             SolverConfig solverConfig = new SolverConfig()
                     .withSolutionClass(TherapistScheduleSolution.class)
@@ -738,6 +745,8 @@ public final class AppointmentFeature {
             );
         }
 
+        // Validates overlap and (when configured and enforced) working hours via Timefold.
+        // Past-time checks are intentionally delegated to reschedule/cancel (inPast=false); missing schedules allow all hours [0, 1440].
         public void assertBookingAllowed(
                 UUID therapistUuid,
                 LocalDateTime startTime,
@@ -829,6 +838,8 @@ public final class AppointmentFeature {
             return candidateSlots;
         }
 
+        // Mirrors BookingConstraintProvider hard/soft weights for per-slot UI display.
+        // IMPORTANT: keep weights (-100 overlap, -50 past, -1/15m capped at -1000, +12 adjacent) synchronized with BookingConstraintProvider.
         private TimefoldSlotSuggestionDto evaluateCandidateSlot(
                 CandidateSlot candidate,
                 LocalDate date,
@@ -941,6 +952,7 @@ public final class AppointmentFeature {
             return windows;
         }
 
+        // Treats "24:00" or "00:00" as minute 1440 when isEnd=true so evening windows ending at midnight remain valid.
         private static Integer parseTimeMinute(String raw, boolean isEnd) {
             String trimmed = raw.trim();
             if ("24:00".equals(trimmed) && isEnd) {
@@ -977,6 +989,8 @@ public final class AppointmentFeature {
     // 3. REPOSITORIES & PORTS (Package-Private Repository + Public Port)
     // =========================================================================
 
+    // Cross-slice port exposing immutable AppointmentSnapshots and journal-link updates while
+    // keeping Appointment entity and AppointmentRepository package-private.
     public record AppointmentSnapshot(
             UUID id,
             UUID clientUuid,
@@ -1058,6 +1072,7 @@ public final class AppointmentFeature {
         private final JournalAuditPort journalAuditPort;
         private final ServiceLookupPort serviceLookupPort;
         private final TransactionTemplate transactionTemplate;
+        // Per-therapist fair locks (JVM-local; multi-replica deployments require distributed locking or DB constraints).
         private final ConcurrentHashMap<UUID, ReentrantLock> therapistBookingLocks = new ConcurrentHashMap<>();
 
         AppointmentService(AppointmentRepository appointmentRepository) {
@@ -1133,6 +1148,10 @@ public final class AppointmentFeature {
             }
         }
 
+        // TOCTOU double-booking prevention: callers use Propagation.NOT_SUPPORTED so no outer
+        // transaction starts before acquiring the per-therapist fair ReentrantLock. The overlap check
+        // and insert run inside TransactionTemplate(REQUIRES_NEW) so the commit completes strictly before
+        // lock.unlock(). Note: JVM-local lock; multi-replica deployments require distributed locking or DB constraints.
         private <T> T executeWithBookingLock(UUID therapistUuid, Supplier<T> action) {
             UUID lockKey = therapistUuid != null ? therapistUuid : DEFAULT_BOOKING_LOCK_KEY;
             ReentrantLock lock = therapistBookingLocks.computeIfAbsent(lockKey, ignored -> new ReentrantLock(true));
@@ -1226,6 +1245,8 @@ public final class AppointmentFeature {
             return startTime.plusMinutes(duration);
         }
 
+        // Therapists managing their own calendar (JWT sub == therapistUuid) may override working hours;
+        // bookings by clients or third parties enforce configured working windows (returns false without JWT, e.g., unit tests).
         private boolean shouldEnforceWorkingHours(UUID therapistUuid) {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getPrincipal() instanceof Jwt jwt && jwt.getSubject() != null) {
@@ -1245,6 +1266,7 @@ public final class AppointmentFeature {
             }
         }
 
+        // Opt out of BaseService's outer transaction so executeWithBookingLock enforces lock-before-tx ordering.
         @Override
         @Transactional(propagation = Propagation.NOT_SUPPORTED)
         public AppointmentDto create(AppointmentDto dto) {
@@ -1370,6 +1392,9 @@ public final class AppointmentFeature {
             Appointment saved = appointmentRepository.save(appointment);
 
             if (saved != null) {
+                // Best-effort JGit audit trail: "Refs-Appointment: #<id>" links history queries, while the
+                // "Klinik Booking" author and "Aftale ..." prefix trigger therapist privacy filtering in JournalFeature.
+                // Git I/O failures are logged without rolling back the persisted appointment.
                 if (journalAuditPort != null && saved.getClientUuid() != null) {
                     try {
                         String title = Objects.requireNonNullElse(saved.getTitle(), "Aftale");
@@ -1567,6 +1592,7 @@ public final class AppointmentFeature {
             );
         }
 
+        // Filters the client's public JGit history by appointment UUID or "Refs-Appointment: #<id>" footer.
         public List<AppointmentGitCommitDto> getAppointmentGitHistory(UUID appointmentId) {
             Appointment apt = appointmentRepository.findById(appointmentId)
                     .orElseThrow(ErrorCode.NOT_FOUND.supply("Appointment not found"));
@@ -1681,6 +1707,8 @@ public final class AppointmentFeature {
             ));
         }
 
+        // Intentionally deviates from BaseController: returns 201 Created for modern booking payloads
+        // (SCHEDULED / serviceId / clientName) and 200 OK for legacy callers.
         @Override
         @PostMapping
         public ResponseEntity<AppointmentDto> create(@RequestBody AppointmentDto dto) {
@@ -1708,6 +1736,8 @@ public final class AppointmentFeature {
             return update(id, appointmentService.toDto(updated));
         }
 
+        // DELETE performs an audited soft-cancel (status -> CANCELLED + JGit commit) rather than hard deletion,
+        // returning 200 OK for backward compatibility instead of BaseController's 204 No Content.
         @Override
         @DeleteMapping("/{id}")
         public ResponseEntity<Void> delete(@PathVariable UUID id) {

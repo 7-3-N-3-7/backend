@@ -19,6 +19,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+// Package-private domain helper for organisation onboarding and service catalog management.
+// Instantiated by ClinicPlatformService, which owns Spring @Transactional boundaries.
 class ClinicCatalogService {
 
     @FunctionalInterface
@@ -43,6 +45,7 @@ class ClinicCatalogService {
         this.serviceRepository = serviceRepository;
     }
 
+    // Matches explicitly provider-owned services first; org-wide services (provider == null) fall back to organisation ID.
     boolean isTherapistService(Service s, ProviderProfile provider) {
         Optional<ProviderProfile> serviceProvider = s.findProvider();
         if (serviceProvider.isPresent()) {
@@ -58,6 +61,9 @@ class ClinicCatalogService {
         return organisationRepository.findAll();
     }
 
+    // Upserts Organisation by CVR number (presence-checked; currency is strictly ISO 4217 validated).
+    // Guards against stringified JS "undefined"/"null" userUuid values before falling back to JWT sub,
+    // and inherits organisation videoMeetingUrl/IBAN/currency onto the ProviderProfile when unset.
     ProviderProfile onboardTherapist(
             TherapistOnboardingRequestDto payload,
             Authentication auth,
@@ -179,6 +185,8 @@ class ClinicCatalogService {
                 .collect(Collectors.toList());
     }
 
+    // Readiness gate required before a therapist may publish or edit billable services: verifies
+    // CVR, org name, working hours, contact info (org -> client profile fallback), and IBAN (provider -> org fallback).
     List<String> getMissingProfileFields(ProviderProfile provider, Organisation organisation, ClientProfile clientProfile) {
         Organisation org = organisation != null ? organisation : (provider != null ? provider.getOrganisation() : null);
         List<String> missing = new ArrayList<>();
@@ -281,6 +289,8 @@ class ClinicCatalogService {
                 "Du kan ikke oprette en service/ydelse før du har udfyldt: " + String.join(", ", missing)
         );
 
+        // Idempotent upsert keyed by (case-insensitive name, providerId, organisationId); any legacy
+        // duplicate rows matching the same tuple are cleaned up in place (mirrored in deleteService).
         final UUID targetProviderId = provider != null ? provider.getId() : null;
         final UUID targetOrgId = organisation != null ? organisation.getId() : null;
 
@@ -411,6 +421,7 @@ class ClinicCatalogService {
         return serviceRepository.save(service);
     }
 
+    // Removes the target service plus any legacy duplicate rows matching the same (name, provider, org) tuple.
     DeleteServiceResponseDto deleteService(UUID id) {
         Service service = serviceRepository.findById(id)
                 .orElseThrow(ErrorCode.NOT_FOUND.supply("Service not found"));

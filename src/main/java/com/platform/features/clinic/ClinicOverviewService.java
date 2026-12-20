@@ -38,6 +38,8 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+// Package-private read-model aggregator composing clinic entities with cross-slice snapshots
+// (AppointmentPort, JournalPort, PsychotraumatologyPort) without touching foreign repositories.
 class ClinicOverviewService {
 
     private final ClientProfileRepository clientProfileRepository;
@@ -113,6 +115,7 @@ class ClinicOverviewService {
             if (effectiveLocation == null || effectiveLocation.isBlank()) {
                 effectiveLocation = srv != null ? srv.getLocation() : null;
             }
+            // Dynamically resolves placeholder locations: expands online/video slots with the therapist/org meeting URL.
             String videoMeetingUrl = Optional.ofNullable(tp)
                     .flatMap(ProviderProfile::findVideoMeetingUrl)
                     .or(() -> Optional.ofNullable(tp).flatMap(ProviderProfile::findOrganisation).flatMap(Organisation::findVideoMeetingUrl))
@@ -205,6 +208,7 @@ class ClinicOverviewService {
                 ))
                 .toList();
 
+        // Dual-role guard: hide the caller's own provider profile and services from marketplace booking lists.
         List<ServiceDto> marketplaceServices = (providerProfile == null
                 ? allServices.stream()
                 : allServices.stream().filter(s -> !catalogService.isTherapistService(s, providerProfile)))
@@ -265,6 +269,8 @@ class ClinicOverviewService {
             if (effectiveLocation == null || effectiveLocation.isBlank()) {
                 effectiveLocation = srv != null ? srv.getLocation() : null;
             }
+            // Dynamically resolves placeholder locations: expands home-visit labels with the client's home address
+            // and online/video labels with the therapist/org meeting URL.
             if (effectiveLocation != null && (effectiveLocation.toLowerCase().contains("klient") || effectiveLocation.toLowerCase().contains("client") || effectiveLocation.toLowerCase().contains("hjemmebesøg"))) {
                 if (cp != null && cp.getHomeAddress() != null && !cp.getHomeAddress().isBlank()) {
                     effectiveLocation = "Hos klienten: " + cp.getHomeAddress().trim() + (cp.getPostalCode() != null && !cp.getPostalCode().isBlank() ? ", " + cp.getPostalCode().trim() : "");
@@ -305,6 +311,9 @@ class ClinicOverviewService {
             ));
         }
 
+        // GDPR privacy gate: exclude self from roster and expose clinical metrics (mood, PCL-5) only
+        // when an ACTIVE handshake exists, respecting allowed branches, NO_MOOD_SCORES, and NO_PCL5_SCORES.
+        // Note: checks status == "ACTIVE" directly (without the date-window bounds enforced by isCurrentlyValid()).
         List<ClientTherapistHandshake> handshakes = handshakeRepository.findByTherapistUuid(therapistUuid);
         Set<UUID> rosterClientUuids = new LinkedHashSet<>();
         handshakes.forEach(h -> rosterClientUuids.add(h.getClientUuid()));

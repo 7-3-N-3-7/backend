@@ -37,6 +37,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 import java.util.UUID;
 
+// Package-private REST controller extending BaseController at /api/v1; remaps CRUD routes to
+// /clinic/clients and overrides list endpoints to enforce GDPR role/handshake visibility filtering.
 @RestController
 @RequestMapping("/api/v1")
 @CrossOrigin(origins = "*")
@@ -107,6 +109,8 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
         return ResponseEntity.ok(clinicPlatformService.getTherapistOverview(therapistUuid));
     }
 
+    // Public endpoint permitted in SecurityConfig for initial post-registration profile creation;
+    // authenticated profile edits reuse the same idempotent upsert via PUT /clinic/client-profile.
     @PostMapping("/public/client-profile")
     public ResponseEntity<ClientProfileDto> savePublicClientProfile(@RequestBody ClientProfileDto profile) {
         return clinicPlatformService.savePublicClientProfile(profile);
@@ -132,6 +136,7 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
                 .toList());
     }
 
+    // Programmatic/test convenience overload without Authentication (not mapped as an HTTP endpoint).
     public ResponseEntity<ProviderProfileDto> onboardTherapist(TherapistOnboardingRequestDto payload) {
         return onboardTherapist(payload, null);
     }
@@ -144,6 +149,7 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
         return ResponseEntity.ok(ProviderProfileDto.fromEntity(clinicPlatformService.onboardTherapist(payload, auth)));
     }
 
+    // Programmatic/test convenience overload without Authentication (not mapped as an HTTP endpoint).
     public ResponseEntity<List<ServiceDto>> getAllServices() {
         return ResponseEntity.ok(clinicPlatformService.getAllServices().stream()
                 .map(ServiceDto::fromEntity)
@@ -169,6 +175,7 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
                 .body(ServiceDto.fromEntity(clinicPlatformService.createService(payload, auth)));
     }
 
+    // Programmatic/test convenience overload without Authentication (not mapped as an HTTP endpoint).
     public ResponseEntity<ServiceDto> createService(ServiceUpsertRequestDto payload) {
         return createService(payload, null);
     }
@@ -182,6 +189,7 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
         return ResponseEntity.ok(ServiceDto.fromEntity(clinicPlatformService.updateService(id, payload, auth)));
     }
 
+    // Programmatic/test convenience overload without Authentication (not mapped as an HTTP endpoint).
     public ResponseEntity<ServiceDto> updateService(UUID id, ServiceUpsertRequestDto payload) {
         return updateService(id, payload, null);
     }
@@ -215,6 +223,7 @@ class ClinicPlatformController extends BaseController<ClientProfile, ClientProfi
         return clinicPlatformService.createOrUpdateHandshake(req);
     }
 
+    // Supports both legacy /status PATCH and canonical PUT/PATCH /{id} routes for client compatibility.
     @PatchMapping({"/clinic/handshakes/{id}/status", "/clinic/handshakes/{id}"})
     @PutMapping("/clinic/handshakes/{id}")
     public ResponseEntity<ClientTherapistHandshakeDto> updateHandshakeStatus(

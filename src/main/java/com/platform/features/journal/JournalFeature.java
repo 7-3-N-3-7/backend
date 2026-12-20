@@ -110,6 +110,8 @@ public final class JournalFeature {
 
     private JournalFeature() {}
 
+    // Two-pass GDPR redaction regexes: first strips explicitly delimited internal note blocks, then
+    // strips any legacy/unterminated block up to the next "## " heading or EOF.
     private static final String INTERNAL_NOTES_MARKER = "<!-- INTERNAL_MEDICAL_NOTES -->";
     private static final String INTERNAL_NOTES_END_MARKER = "<!-- /INTERNAL_MEDICAL_NOTES -->";
     private static final Pattern DELIMITED_INTERNAL_NOTES_PATTERN = Pattern.compile(
@@ -405,6 +407,8 @@ public final class JournalFeature {
                     .orElse(null);
         }
 
+        // Visibility rule: requires sharedWithTherapists=true; an empty sharedTherapistUuids list grants
+        // access to any therapist with an active handshake, whereas a non-empty list acts as an explicit allowlist.
         public boolean isVisibleToTherapist(UUID therapistUuid) {
             if (!Boolean.TRUE.equals(getSharedWithTherapists())) {
                 return false;
@@ -605,6 +609,9 @@ public final class JournalFeature {
         List<AuditCommitDto> readPublicAuditHistory(String patientId);
     }
 
+    // Package-private JGit audit engine (exposed externally only via JournalAuditPort).
+    // gitWriteLock serializes file appends and JGit index/commit operations (not thread-safe).
+    // historyCache keys include ":isTherapist" to guarantee role-filtered snapshots never leak across roles.
     @Service
     static class JournalGitService implements JournalAuditPort {
 
@@ -648,6 +655,10 @@ public final class JournalFeature {
             return commitJournalEntryWithHash(patientId, entryContent, commitMessage, authorName, "main");
         }
 
+        // Topic branches are encoded logically as "[Branch: <name>]" commit prefixes on a single HEAD
+        // to avoid concurrent git checkout races on the shared working tree.
+        // setSign(false) prevents failures when host ~/.gitconfig enables GPG signing without an agent;
+        // tamper evidence relies on JGit's SHA-1 hash chain rather than PGP signatures.
         public String commitJournalEntryWithHash(String patientId, String entryContent, String commitMessage, String authorName, String branchName) {
             gitWriteLock.lock();
             try {
@@ -701,6 +712,8 @@ public final class JournalFeature {
             return "main";
         }
 
+        // Enforces bidirectional Privacy-by-Design: hides raw booking commits from therapists and strips
+        // INTERNAL_MEDICAL_NOTES blocks from clients; results are cached per (patientId, isTherapist).
         public List<Map<String, String>> getCommitHistory(
                 String patientId,
                 boolean isTherapist,
@@ -867,6 +880,8 @@ public final class JournalFeature {
     // 3. REPOSITORIES & PORTS (Package-Private Repositories + Public Port)
     // =========================================================================
 
+    // Cross-slice read port exposing immutable JournalEntrySnapshots while keeping JPA entities and
+    // repositories package-private inside JournalFeature.
     public record JournalEntrySnapshot(
             UUID id,
             String title,
@@ -1012,6 +1027,8 @@ public final class JournalFeature {
             return journalEntryEntity;
         }
 
+        // Defaults missing clientUuid to nil UUID and moodRating to 7. JGit auditing is best-effort so
+        // Git I/O failures do not block PostgreSQL persistence or appointment back-linking.
         @Transactional
         public JournalEntry createJournalEntry(JournalEntryDto dto, Authentication authentication) {
             UUID clientUuid = dto.getClientUuid();
@@ -1109,6 +1126,9 @@ public final class JournalFeature {
             return saved;
         }
 
+        // Therapist-only confidential note writer: sanitizes all interpolated fields before wrapping in
+        // INTERNAL_MEDICAL_NOTES markers so raw text cannot prematurely close the block and leak to clients.
+        // Note: invalid UUIDs or persistence errors currently return null (200 OK with empty body).
         @Transactional
         public TherapistClinicalNote createTherapistNote(CreateTherapistNoteRequestDto payload, Authentication authentication) {
             if (authentication == null || !(authentication.getPrincipal() instanceof Jwt jwt)) {
@@ -1189,6 +1209,7 @@ public final class JournalFeature {
             LocalDate historyEndDate = null;
             HandshakeSnapshot activeHandshake = null;
 
+            // Fail closed for therapists without a currently valid handshake by returning an empty bundle.
             if (isTherapist && callerUuid != null && !callerUuid.equals(clientUuid)) {
                 if (handshakeRepository != null) {
                     Optional<HandshakeSnapshot> hsOpt = handshakeRepository
@@ -1240,6 +1261,8 @@ public final class JournalFeature {
                 }).collect(Collectors.toList());
             }
 
+            // When masking NO_MOOD_SCORES, construct detached JournalEntry copies instead of mutating managed
+            // JPA entities—otherwise Hibernate dirty-checking would persist moodRating=null to PostgreSQL.
             if (isTherapist && activeHandshake != null && activeHandshake.hasCustomRestriction("NO_MOOD_SCORES")) {
                 List<JournalEntry> maskedEntries = new ArrayList<>();
                 for (JournalEntry orig : entries) {
@@ -1338,6 +1361,8 @@ public final class JournalFeature {
             return List.of(new TimelineEntryDto(clientUuid.toString(), content));
         }
 
+        // Checks both Spring GrantedAuthorities (including double-prefixed ROLE_ROLE_THERAPIST) and raw
+        // Keycloak realm_access.roles to stay resilient across JWT and BFF auth paths.
         public boolean hasTherapistRole(Authentication auth) {
             if (auth == null) {
                 return false;
@@ -1377,6 +1402,7 @@ public final class JournalFeature {
             return findCallerUuid(auth).orElse(null);
         }
 
+        // Falls back to RFC 4122 DNS namespace UUID when a synthetic/test JWT subject is not a valid UUID.
         public UUID parseUuidOrDefault(String sub) {
             return Optional.ofNullable(sub)
                     .flatMap(s -> {

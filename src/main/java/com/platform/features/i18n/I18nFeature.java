@@ -306,6 +306,8 @@ public final class I18nFeature {
             }
 
             // Trin 2: Naviger ned gennem prik-separerede nøglesegmenter (`a.b.c`) og indsæt `value`
+            // Remove any legacy flat dot-key before writing along the nested document path
+            // to prevent conflicting flat and hierarchical entries in MongoDB.
             Map<String, Object> rootMap = dictionaryEntity.getTranslations();
             if (key != null && key.contains(".")) {
                 rootMap.remove(key);
@@ -342,6 +344,8 @@ public final class I18nFeature {
             return repository.save(dictionaryEntity);
         }
 
+        // Remove any legacy flat dot-key before deleting along the nested document path
+        // to prevent conflicting flat and hierarchical entries in MongoDB.
         @SuppressWarnings("unchecked")
         private void removeNestedKey(Map<String, Object> rootMap, String key) {
             rootMap.remove(key);
@@ -397,6 +401,7 @@ public final class I18nFeature {
                 dictionaryEntity.setPublished(published);
             }
 
+            // Non-destructive clone: only backfills keys that are missing or blank in the target locale.
             if (cloneFromLocale != null && !cloneFromLocale.isBlank() && copyValues) {
                 repository.findByLocale(cloneFromLocale.trim().toLowerCase()).ifPresent(sourceDict -> {
                     Map<String, String> sourceFlat = flattenMap(sourceDict.getTranslations(), "");
@@ -455,6 +460,7 @@ public final class I18nFeature {
             return toEntryDto(locale, key, value, saved.getUpdatedAt());
         }
 
+        // Flat translation table uses synthetic composite IDs formatted as "<locale>::<dot.separated.key>".
         public void deleteTranslationEntryById(String entryId) {
             int sep = entryId != null ? entryId.indexOf("::") : -1;
             ErrorCode.BAD_REQUEST.require(sep > 0 && sep + 2 < entryId.length(), "Invalid translation entry id");
@@ -613,6 +619,7 @@ public final class I18nFeature {
             return ResponseEntity.noContent().build();
         }
 
+        // Publicly cached (5 min, unauthenticated in SecurityConfig)—never include user-specific data here.
         @GetMapping("/locales")
         public ResponseEntity<List<LocaleSummaryDto>> getLocales(
                 @RequestParam(value = "ref", defaultValue = DEFAULT_REFERENCE_LOCALE) String ref
@@ -684,6 +691,8 @@ public final class I18nFeature {
             ));
         }
 
+        // Publicly cached (5 min, unauthenticated in SecurityConfig)—never include user-specific data here.
+        // Unknown locales fall back to FALLBACK_LOCALE ("en") and signal this via X-Locale-Fallback.
         @GetMapping("/{locale}")
         public ResponseEntity<Map<String, Object>> getDictionary(@PathVariable String locale) {
             CacheControl cacheHeader = CacheControl.maxAge(5, TimeUnit.MINUTES).cachePublic();
@@ -725,6 +734,9 @@ public final class I18nFeature {
      * [Class: ClinicDatabaseInitializer]
      * Seeder MongoDB med basale portal-oversættelser (`en`, `da`, `fr`, `es`, `de`) ved opstart.
      */
+    // Scoped @EnableMongoRepositories(considerNestedRepositories=true) discovers the nested package-private
+    // MongoRepository without clashing with JPA scanning in BackendApplication. Disabled under "test" profile;
+    // startup seeding preserves existing keys except the baseline portal.* defaults.
     @Configuration(proxyBeanMethods = false)
     @Profile("!test")
     @EnableMongoRepositories(basePackages = "com.platform.features.i18n", considerNestedRepositories = true)

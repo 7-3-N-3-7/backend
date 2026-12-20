@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+// Public OpenAPI/REST DTO contracts for the clinic slice. @JsonAlias("phone") on ClientProfileDto
+// preserves compatibility with legacy frontend payloads sending "phone" instead of "phoneNumber".
 public final class ClinicDtos {
 
     private ClinicDtos() {}
@@ -129,6 +131,7 @@ public final class ClinicDtos {
             UUID therapistUuid,
             String therapistName,
             String organisationName,
+            // Schema retains legacy alias statuses (ACCEPTED/TERMINATED), though active consent checks require "ACTIVE".
             @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"PENDING", "REQUESTED", "ACTIVE", "ACCEPTED", "TERMINATED", "REVOKED"})
             String status,
             LocalDateTime grantedAt,
@@ -185,6 +188,8 @@ public final class ClinicDtos {
             String status
     ) implements HasId {}
 
+    // Legacy localized/alias fields (bioDa, nameDa, descriptionDa, priceDkk, userUuid) across onboarding and
+    // service request DTOs are accepted as fallbacks for older clients; canonical fields always take precedence in ClinicCatalogService.
     public record TherapistOnboardingRequestDto(
             String userUuid,
             String displayName,
@@ -225,6 +230,7 @@ public final class ClinicDtos {
     ) {}
 
     public record HandshakeStatusUpdateRequestDto(
+            // Schema retains legacy alias statuses (ACCEPTED/TERMINATED), though active consent checks require "ACTIVE".
             @Schema(allowableValues = {"PENDING", "REQUESTED", "ACTIVE", "ACCEPTED", "TERMINATED", "REVOKED"})
             String status,
             String validFrom,

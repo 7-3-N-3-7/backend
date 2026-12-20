@@ -64,6 +64,8 @@ import java.util.UUID;
  */
 public final class UserFeature {
 
+    // Local app_users persistence restricts roles to CLIENT/ADMIN/THERAPIST; Keycloak JWT profiles
+    // (UserProfileDto) may additionally carry PROVIDER or MANAGEMENT roles.
     public static final String ALLOWED_USER_ROLES_REGEX = "^(CLIENT|ADMIN|THERAPIST)$";
 
     private UserFeature() {}
@@ -244,6 +246,8 @@ public final class UserFeature {
             super(userService);
         }
 
+        // Defense-in-depth: mirrors SecurityConfig's POST /users ROLE_ADMIN lock to guard against
+        // route-matcher drift or direct programmatic invocations outside the servlet filter chain.
         @Override
         @PostMapping
         public ResponseEntity<UserDto> create(@Valid @RequestBody UserDto dto) {
@@ -271,6 +275,7 @@ public final class UserFeature {
             }
 
             // Trin 2: Udtræk bruger-identitet og claims med sikre defaults til udviklingsmiljøet
+            // Uses dev/test fallback identity values when minimal JWTs omit email/name claims.
             String email = jwt.getClaimAsString("email");
             String resolvedEmail = (email != null && !email.isBlank()) ? email : "jesper@example.com";
 
@@ -282,6 +287,7 @@ public final class UserFeature {
             return ResponseEntity.ok(new UserProfileDto(jwt.getSubject(), resolvedEmail, resolvedName, primaryRole));
         }
 
+        // Primary role is derived from the first entry in realm_access.roles (defaults to CLIENT).
         private String extractPrimaryRole(Jwt jwt) {
             Map<String, Object> realmAccess = jwt.getClaimAsMap("realm_access");
             if (realmAccess != null && realmAccess.get("roles") instanceof List<?> roles && !roles.isEmpty()) {

@@ -98,6 +98,7 @@ public final class BaseWebCore {
             DTO createdDto = service.create(dto);
 
             // Trin 2: Konstruer RFC-konform `Location`-URI for den nyoprettede ressource
+            // Builds RFC-compliant Location header relative to the collection endpoint (respects proxy forwarded headers).
             URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                     .path("/{id}")
                     .buildAndExpand(createdDto.id())
@@ -132,6 +133,8 @@ public final class BaseWebCore {
      * Dette gør det muligt for frontendens [AbstractClass: BaseApiService] og
      * [Component: <ProblemAlert />] at vise præcise fejlbeskeder uden specialkode pr. feature.
      */
+    // Translates MVC-layer exceptions to RFC 7807 ProblemDetail. Pre-MVC security filter
+    // failures bypass this advice and mirror this exact schema in SecurityConfig#writeUnauthorizedProblem.
     @RestControllerAdvice
     public static class GlobalExceptionHandler {
 
@@ -164,6 +167,7 @@ public final class BaseWebCore {
                     .collect(Collectors.toMap(
                             FieldError::getField,
                             err -> Objects.requireNonNullElse(err.getDefaultMessage(), "Ugyldig værdi"),
+                            // Keep the first constraint message per field to avoid duplicate-key failures in Collectors.toMap.
                             (first, second) -> first
                     ));
 

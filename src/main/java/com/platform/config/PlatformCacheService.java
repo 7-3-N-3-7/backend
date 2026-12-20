@@ -13,6 +13,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Dual-mode cache abstraction: delegates to a distributed Redisson RMap when Redis is configured,
+ * and transparently falls back to a local ConcurrentHashMap in tests or Redis-less profiles.
+ */
 @Service
 public class PlatformCacheService {
 
@@ -47,6 +51,7 @@ public class PlatformCacheService {
         return redisMap != null;
     }
 
+    // Returns true in local fallback mode (redissonClient == null) since in-memory caching is always active.
     public boolean isConnected() {
         return redissonClient == null || !redissonClient.isShutdown();
     }
@@ -77,6 +82,7 @@ public class PlatformCacheService {
         backingStore().remove(key);
     }
 
+    // Snapshot keys before removing to avoid concurrent modification; note this is O(N) and non-atomic across keys.
     public void evictByPrefix(String prefix) {
         Map<String, Object> store = backingStore();
         Set<String> keys = Set.copyOf(store.keySet());

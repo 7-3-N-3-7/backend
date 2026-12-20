@@ -28,6 +28,10 @@ import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
+/**
+ * Intentionally package-private JPA entities for the clinic slice (Information Hiding).
+ * External slices must interact exclusively through ClinicDtos and public *Port snapshots.
+ */
 final class ClinicEntities {
 
     private ClinicEntities() {}
@@ -164,6 +168,7 @@ final class ClinicEntities {
         public String getVideoMeetingUrl() { return videoMeetingUrl; }
         public void setVideoMeetingUrl(String videoMeetingUrl) { this.videoMeetingUrl = videoMeetingUrl; }
 
+        // @JsonIgnore prevents Jackson from treating Optional helper accessors as bean properties.
         @JsonIgnore
         public Optional<String> findVideoMeetingUrl() {
             return Optional.ofNullable(videoMeetingUrl).map(String::trim).filter(s -> !s.isEmpty());
@@ -177,6 +182,8 @@ final class ClinicEntities {
             return Optional.ofNullable(iban).map(String::trim).filter(s -> !s.isEmpty());
         }
 
+        // Enforces valid ISO 4217 codes via java.util.Currency (throws IllegalArgumentException if invalid);
+        // null/blank defaults to "DKK".
         public String getCurrency() {
             return Optional.ofNullable(currency)
                     .map(String::trim)
@@ -272,6 +279,8 @@ final class ClinicEntities {
             return Optional.ofNullable(iban).map(String::trim).filter(s -> !s.isEmpty());
         }
 
+        // Enforces valid ISO 4217 codes via java.util.Currency (throws IllegalArgumentException if invalid);
+        // null/blank defaults to "DKK".
         public String getCurrency() {
             return Optional.ofNullable(currency)
                     .map(String::trim)
@@ -363,6 +372,8 @@ final class ClinicEntities {
         public Boolean getIsActive() { return isActive != null ? isActive : true; }
         public void setIsActive(Boolean isActive) { this.isActive = isActive; }
 
+        // Enforces valid ISO 4217 codes via java.util.Currency (throws IllegalArgumentException if invalid);
+        // null/blank defaults to "DKK".
         public String getCurrency() {
             return Optional.ofNullable(currency)
                     .map(String::trim)
@@ -559,6 +570,8 @@ final class ClinicEntities {
             return Optional.ofNullable(branchRestrictions).map(String::trim).filter(Predicate.not(String::isEmpty));
         }
 
+        // Parses custom "branch:CODE1,CODE2;..." restriction DSL. Note: branches referenced here are
+        // implicitly unioned into getAllowedBranchesList(); an empty allowed list grants access to all branches.
         public Map<String, List<String>> getBranchRestrictionsMap() {
             return findBranchRestrictions()
                     .map(raw -> {
@@ -645,6 +658,8 @@ final class ClinicEntities {
                     .orElse(false);
         }
 
+        // Consent is valid only when status == ACTIVE and today falls inclusively within [validFrom, validTo].
+        // Historical commit bounds below are inclusive in the system default timezone; null bounds mean unbounded.
         public boolean isCurrentlyValid() {
             if (!"ACTIVE".equalsIgnoreCase(status)) {
                 return false;

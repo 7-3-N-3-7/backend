@@ -69,6 +69,8 @@ import java.util.UUID;
  */
 public final class PsychotraumatologyFeature {
 
+    // Reference DSM-5 PCL-5 constants (20 items x 0-4; >=33 indicates probable PTSD).
+    // Note: score and severity are currently persisted as submitted without server-side recalculation.
     /** Mindste mulige DSM-5 PCL-5 totalscore (20 spørgsmål á 0 point). */
     public static final int MIN_PCL5_SCORE = 0;
 
@@ -79,7 +81,7 @@ public final class PsychotraumatologyFeature {
     public static final int CLINICAL_PTSD_CUTOFF_SCORE = 33;
 
     /** Standardiseret fallback UUID for manglende klient- eller terapeutoplysninger. */
-    private static final UUID DEFAULT_FALLBACK_UUID = // Service 
+    private static final UUID DEFAULT_FALLBACK_UUID =
             UUID.fromString("00000000-0000-0000-0000-000000000000");
 
     private PsychotraumatologyFeature() {}
@@ -297,6 +299,7 @@ public final class PsychotraumatologyFeature {
             PsychotraumatologyTest testEntity = new PsychotraumatologyTest();
             testEntity.setId(testDto.id());
             testEntity.setClientUuid(testDto.clientUuid());
+            // Self-submitted screenings without a therapistUuid default to clientUuid (then nil UUID) for non-null attribution.
             testEntity.setTherapistUuid(
                     Optional.ofNullable(testDto.therapistUuid())
                             .or(() -> Optional.ofNullable(testDto.clientUuid()))
@@ -324,6 +327,8 @@ public final class PsychotraumatologyFeature {
             boolean isAdmin = roles.contains("ADMIN");
             boolean isProvider = isTherapistOrProvider(roles);
 
+            // Submission only requires an active handshake (requirePcl5Access=false), whereas reading
+            // historical scores in getTestsByClient additionally enforces !NO_PCL5_SCORES.
             UUID targetClientUuid = testDto.clientUuid();
             if (!isAdmin && targetClientUuid != null && !callerUuid.equals(targetClientUuid)) {
                 boolean allowed = isProvider && hasActiveHandshake(targetClientUuid, callerUuid, false);
@@ -334,6 +339,7 @@ public final class PsychotraumatologyFeature {
             }
 
             PsychotraumatologyTest testEntity = toEntity(testDto);
+            // Force INSERT semantics (id=null) so POST cannot overwrite existing clinical assessments.
             testEntity.setId(null);
             if (testEntity.getClientUuid() == null) {
                 testEntity.setClientUuid(callerUuid);
@@ -397,6 +403,7 @@ public final class PsychotraumatologyFeature {
             return roles.contains("THERAPIST") || roles.contains("PROVIDER");
         }
 
+        // Fail closed if HandshakePort is absent or no currently valid handshake exists.
         private boolean hasActiveHandshake(UUID clientUuid, UUID therapistUuid, boolean requirePcl5Access) {
             if (handshakeRepository == null) {
                 return false;
@@ -427,6 +434,8 @@ public final class PsychotraumatologyFeature {
             this.psychotraumatologyService = psychotraumatologyService;
         }
 
+        // Overrides BaseController#create to enforce Zero-Trust ownership and handshake checks (returns 200 OK).
+        // Note: inherited BaseController endpoints (GET/PUT/DELETE) do not route through submitTest/getTestsByClient.
         @Override
         @PostMapping
         public ResponseEntity<PsychotraumatologyTestDto> create(@Valid @RequestBody PsychotraumatologyTestDto testDto) {

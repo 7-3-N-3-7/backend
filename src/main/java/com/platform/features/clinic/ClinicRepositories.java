@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+// Package-private JPA repositories (Information Hiding). Cross-slice consumers inject the public
+// *Port interfaces implemented via default methods below, receiving immutable Snapshots only.
 @Repository
 interface ClientProfileRepository extends BaseRepository<ClientProfile> {
     Optional<ClientProfile> findByUserId(UUID userId);
@@ -69,6 +71,7 @@ interface HandshakeRepository extends BaseRepository<ClientTherapistHandshake>, 
     static HandshakeSnapshot toSnapshot(ClientTherapistHandshake hs) {
         Map<String, List<String>> rawMap = hs.getBranchRestrictionsMap();
         Map<String, List<String>> immutableBranchMap = new LinkedHashMap<>();
+        // Deep-copy inner restriction lists because Map.copyOf() in HandshakeSnapshot only guards the outer map.
         rawMap.forEach((k, v) -> immutableBranchMap.put(k, List.copyOf(v)));
         return new HandshakeSnapshot(
                 hs.getId(),

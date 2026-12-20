@@ -41,6 +41,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+// Package-private transactional facade for the clinic slice; delegates catalog and overview
+// queries to plain package-private helpers so Spring proxy transaction boundaries stay centralized here.
 @org.springframework.stereotype.Service
 class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto> {
 
@@ -138,6 +140,9 @@ class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto>
         );
     }
 
+    // GDPR visibility matrix: ADMIN sees all profiles; THERAPIST/PROVIDER sees only clients with a
+    // currently valid handshake (excluding self); CLIENT sees only their own profile.
+    // Non-admin pagination slices the filtered list in memory so total counts never leak hidden profiles.
     public List<ClientProfileDto> findVisibleClients(Authentication auth) {
         Jwt jwt = extractJwt(auth);
         Set<String> normalizedRoles = extractNormalizedRoles(auth, jwt);
@@ -178,6 +183,7 @@ class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto>
         return new PageImpl<>(visible.subList(start, end), pageable, visible.size());
     }
 
+    // Merges Spring authorities and Keycloak realm_access.roles, stripping repeated ROLE_ prefixes case-insensitively.
     private Set<String> extractNormalizedRoles(Authentication auth, Jwt jwt) {
         Set<String> normalized = new LinkedHashSet<>();
         if (auth.getAuthorities() != null) {
@@ -238,6 +244,7 @@ class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto>
         return overviewService.getTherapistOverview(therapistUuid);
     }
 
+    // Idempotent upsert keyed by userId (200 OK on update, 201 Created on insert) for post-signup onboarding.
     @Transactional
     public ResponseEntity<ClientProfileDto> savePublicClientProfile(ClientProfileDto profileDto) {
         ClientProfile profile = toEntity(profileDto);
@@ -308,6 +315,7 @@ class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto>
         return handshakeRepository.findByTherapistUuid(therapistUuid);
     }
 
+    // Upserts a single handshake per (clientUuid, therapistUuid) and maintains grantedAt/revokedAt audit timestamps.
     @Transactional
     public ResponseEntity<ClientTherapistHandshakeDto> createOrUpdateHandshake(ClientTherapistHandshakeDto reqDto) {
         ClientTherapistHandshake req = new ClientTherapistHandshake(
@@ -371,6 +379,8 @@ class ClinicPlatformService extends BaseService<ClientProfile, ClientProfileDto>
                 .body(ClientTherapistHandshakeDto.fromEntity(handshakeRepository.save(req)));
     }
 
+    // PATCH semantics: explicit blank strings ("") clear the corresponding date/restriction to null,
+    // whereas omitted (null) fields leave existing values unchanged.
     @Transactional
     public ClientTherapistHandshake updateHandshakeStatus(UUID id, HandshakeStatusUpdateRequestDto body) {
         ClientTherapistHandshake handshake = handshakeRepository.findById(id)

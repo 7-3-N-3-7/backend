@@ -38,6 +38,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Dual authentication configuration: primary Keycloak OAuth2 JWT resource server plus
+ * trusted BFF session headers authenticated via HMAC-SHA256 with a +/-300s replay window.
+ */
 @Configuration
 @EnableWebSecurity
 public class SecurityConfig implements org.springframework.web.servlet.config.annotation.WebMvcConfigurer {
@@ -88,6 +92,9 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         registry.addRedirectViewController("/backend-cucumber/", "/backend-cucumber/index.html");
     }
 
+    // Stateless API (no session cookies), so CSRF is disabled. POST /users is locked to ADMIN
+    // (both cases for Keycloak compatibility) and Swagger is gated by openapiPublicEnabled.
+    // BFF header auth runs strictly AFTER BearerTokenAuthenticationFilter so real JWTs take precedence.
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
@@ -109,6 +116,8 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         return http.build();
     }
 
+    // Canonical HMAC input format shared with the BFF signer (bffHmac.ts):
+    // "userUuid|username|fullName|email|roles|timestamp". Field order must stay identical on both sides.
     public static String buildCanonicalBffPayload(
             String userUuid,
             String username,
@@ -160,6 +169,9 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         return false;
     }
 
+    // Fail closed if HMAC secret or required headers are missing, reject timestamps outside
+    // +/-MAX_CLOCK_SKEW_SECONDS (replay protection), and compare digests in constant time
+    // via MessageDigest.isEqual to prevent timing attacks.
     private boolean isValidBffSignature(
             String userUuid,
             String username,
@@ -192,6 +204,8 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         );
     }
 
+    // Filter-chain failures occur before Spring MVC; emit the same RFC 7807 ProblemDetail shape
+    // as BaseWebCore.GlobalExceptionHandler manually.
     private void writeUnauthorizedProblem(
             HttpServletRequest request,
             HttpServletResponse response,
@@ -211,6 +225,9 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         response.getWriter().write(objectMapper.writeValueAsString(problem));
     }
 
+    // Fail closed: if any X-Auth-* header is present without a valid HMAC signature, reject with 401
+    // rather than falling through as anonymous. Once verified, synthesize a Jwt principal matching
+    // Keycloak's claim structure (sub + realm_access.roles) so downstream services stay auth-agnostic.
     private OncePerRequestFilter bffSessionHeaderFilter() {
         return new OncePerRequestFilter() {
             @Override
@@ -272,6 +289,7 @@ public class SecurityConfig implements org.springframework.web.servlet.config.an
         };
     }
 
+    // Extracts Keycloak realm_access.roles into Spring GrantedAuthorities, ensuring a single ROLE_ prefix.
     @Bean
     public org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter jwtAuthenticationConverter() {
         org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter converter = 

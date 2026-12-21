@@ -1,6 +1,7 @@
 package com.platform.features.finance;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.platform.core.BaseDomainCore.DomainException;
 import com.platform.features.finance.FinanceFeature.*;
 import com.sun.net.httpserver.HttpServer;
@@ -284,7 +285,7 @@ class FinanceServiceTest {
         assertEquals(403, snapForbidden.getStatus());
 
         // Verify Jackson serialization of full overview, GL summary, and commit snapshot covers all DTO accessors
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = new JsonMapper();
         assertTrue(mapper.writeValueAsString(overviewResp.getBody()).contains(clientA.toString()));
         assertTrue(mapper.writeValueAsString(glSummaryResp.getBody()).contains("chartOfAccounts"));
         assertTrue(mapper.writeValueAsString(snapByTherapist.getBody()).contains(commitHash));
@@ -477,11 +478,17 @@ class FinanceServiceTest {
                 brokenGitService.commitFinancialVoucher(clientA, "ERR", "msg", "md", "author", null)
         );
 
-        // Force readFileCommitHistory exception by setting null git on existing file
+        // Verify real Git branches exist for general-ledger and clientA
+        List<String> financeBranches = financeGitService.listBranches();
+        assertTrue(financeBranches.contains(FinanceGitService.GENERAL_LEDGER_BRANCH));
+        assertTrue(financeBranches.contains(FinanceGitService.CLIENT_BRANCH_PREFIX + clientA));
+
+        // Force readBranchHistory & listBranches exception by setting null git
         ReflectionTestUtils.setField(financeGitService, "git", null);
         assertThrows(IllegalStateException.class, () ->
                 financeGitService.getClientFinanceHistory(clientA)
         );
+        assertThrows(IllegalStateException.class, financeGitService::listBranches);
 
         // Exercise all Java Record DTOs in FinanceFeature
         UUID id1 = UUID.randomUUID();
@@ -668,7 +675,7 @@ class FinanceServiceTest {
         assertEquals("STOPPED", cancelSubResp.getBody().status());
 
         // Exercise Jackson serialization on Vipps DTOs to cover every record accessor
-        ObjectMapper mapper = new ObjectMapper();
+        ObjectMapper mapper = new JsonMapper();
         assertTrue(mapper.writeValueAsString(cfgResp.getBody()).contains("THERAPIST_ACCESS"));
         assertTrue(mapper.writeValueAsString(tResp.getBody()).contains("THERAPIST"));
         assertTrue(mapper.writeValueAsString(clipResp.getBody()).contains("prepaidSavings"));

@@ -1,13 +1,14 @@
 package com.platform.config;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import com.platform.config.PlatformEventService.PublishedEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
-import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.kafka.autoconfigure.KafkaAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.support.SendResult;
@@ -63,7 +64,7 @@ class PlatformEventServiceTest {
         ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
         verify(kafkaTemplate).send(eq("appointment-events"), eq("apt-42"), payloadCaptor.capture());
 
-        PublishedEvent deserialized = new ObjectMapper().readValue(payloadCaptor.getValue(), PublishedEvent.class);
+        PublishedEvent deserialized = new JsonMapper().readValue(payloadCaptor.getValue(), PublishedEvent.class);
         assertEquals("appointment-events", deserialized.topic());
         assertEquals("CREATED", deserialized.action());
         assertEquals("apt-42", deserialized.payloadId());
@@ -79,7 +80,7 @@ class PlatformEventServiceTest {
         failedFuture.completeExceptionally(new RuntimeException("Broker unavailable"));
         when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(failedFuture);
 
-        PlatformEventService service = new PlatformEventService(kafkaTemplate, new ObjectMapper());
+        PlatformEventService service = new PlatformEventService(kafkaTemplate, new JsonMapper());
 
         assertDoesNotThrow(() ->
                 service.publishEvent("appointment-events", "CANCELLED", "apt-99", Map.of("status", "CANCELLED")));
@@ -94,7 +95,7 @@ class PlatformEventServiceTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(null);
 
-        PlatformEventService service = new PlatformEventService(kafkaTemplate, new ObjectMapper());
+        PlatformEventService service = new PlatformEventService(kafkaTemplate, new JsonMapper());
 
         assertDoesNotThrow(() ->
                 service.publishEvent("appointment-events", "CREATED", "apt-null", Map.of()));
@@ -108,7 +109,7 @@ class PlatformEventServiceTest {
         when(kafkaTemplate.send(anyString(), anyString(), anyString()))
                 .thenThrow(new RuntimeException("Metadata timeout"));
 
-        PlatformEventService service = new PlatformEventService(kafkaTemplate, new ObjectMapper());
+        PlatformEventService service = new PlatformEventService(kafkaTemplate, new JsonMapper());
 
         assertDoesNotThrow(() ->
                 service.publishEvent("appointment-events", "CREATED", "apt-err", Map.of()));
@@ -121,7 +122,7 @@ class PlatformEventServiceTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         ObjectMapper failingMapper = mock(ObjectMapper.class);
         when(failingMapper.writeValueAsString(org.mockito.ArgumentMatchers.any()))
-                .thenThrow(new JsonProcessingException("Serialization failed") {});
+                .thenThrow(mock(JacksonException.class));
 
         PlatformEventService service = new PlatformEventService(kafkaTemplate, failingMapper);
 

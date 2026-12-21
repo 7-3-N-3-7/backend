@@ -500,6 +500,13 @@ public class JournalServiceTest {
         org.eclipse.jgit.revwalk.RevCommit headCommit = jgit.getGit().log().setMaxCount(1).call().iterator().next();
         Assertions.assertEquals("", readBlobMethod.invoke(jgit, repo, headCommit, "missing-file.md"));
 
+        // readJournalEntry & listBranches & branch-specific readJournalEntry & plain message with null branch
+        jgit.commitJournalEntryWithHash(clientUuid.toString(), "Plain branch default", "Plain commit without tag", "Author", null);
+        Assertions.assertTrue(jgit.readJournalEntry("missing-patient", "main").isEmpty());
+        Assertions.assertTrue(jgit.listBranches().contains("main"));
+        Assertions.assertFalse(jgit.readJournalEntry(clientUuid.toString(), "main").isEmpty());
+        Assertions.assertTrue(jgit.readJournalEntry(clientUuid.toString(), "nonexistent-branch").isEmpty());
+
         jgit.close();
         ReflectionTestUtils.setField(jgit, "git", null);
         jgit.close();
@@ -507,19 +514,24 @@ public class JournalServiceTest {
         hCache.clear();
         Assertions.assertTrue(jgit.getCommitHistory(clientUuid.toString(), true, null).isEmpty());
         Assertions.assertThrows(RuntimeException.class, () -> jgit.commitJournalEntryWithHash(clientUuid.toString(), "x", "y", "z"));
+        Assertions.assertThrows(IllegalArgumentException.class, () -> jgit.commitJournalEntryWithHash(clientUuid.toString(), "x", "y", "z", "../escape"));
 
-        // init() and readJournalEntry() IOException branches when repoPath is a file
+        // init() and readJournalEntry() / listBranches() exception branches
         Path fileInsteadOfDir = Files.createTempFile("not-a-dir", ".txt");
         JournalGitService brokenGit = new JournalGitService();
         ReflectionTestUtils.setField(brokenGit, "repoPath", fileInsteadOfDir.toString());
         Assertions.assertThrows(RuntimeException.class, brokenGit::init);
+        Assertions.assertThrows(RuntimeException.class, () -> brokenGit.readJournalEntry("bad-patient"));
 
-        // readJournalEntry IOException when patientId.md is a directory
-        Path dirWithMdDir = Files.createTempDirectory("dir-with-md");
-        Files.createDirectories(dirWithMdDir.resolve("bad-patient.md"));
-        JournalGitService badReadGit = new JournalGitService();
-        ReflectionTestUtils.setField(badReadGit, "repoPath", dirWithMdDir.toString());
-        Assertions.assertThrows(RuntimeException.class, () -> badReadGit.readJournalEntry("bad-patient"));
+        com.platform.core.GitBranchStorage failingStorage = Mockito.mock(com.platform.core.GitBranchStorage.class);
+        Mockito.when(failingStorage.listBranches(any())).thenThrow(new java.io.IOException("list failed"));
+        Mockito.when(failingStorage.readFileFromBranch(any(), any(), any())).thenThrow(new java.io.IOException("read branch failed"));
+        Mockito.when(failingStorage.appendAndCommit(any(), any(), any(), any(), any(), any())).thenThrow(new java.io.IOException("commit failed"));
+        JournalGitService failingStorageGit = new JournalGitService();
+        ReflectionTestUtils.setField(failingStorageGit, "branchStorage", failingStorage);
+        Assertions.assertThrows(RuntimeException.class, failingStorageGit::listBranches);
+        Assertions.assertThrows(RuntimeException.class, () -> failingStorageGit.readJournalEntry("p", "main"));
+        Assertions.assertThrows(RuntimeException.class, () -> failingStorageGit.commitJournalEntryWithHash("p", "c", "m", "a", "main"));
 
         // 4. JournalService with HandshakePort and AppointmentPort
         Path hsRepoDir = Files.createTempDirectory("jgit-hs-test");
@@ -790,17 +802,7 @@ public class JournalServiceTest {
         okGit.close();
 
         // Remaining JaCoCo branches:
-        // 1. commitJournalEntryWithHash IOException catch block (L593-595)
-        Path ioRepo = Files.createTempDirectory("jgit-io-fail");
-        JournalGitService ioGitSvc = new JournalGitService();
-        ReflectionTestUtils.setField(ioGitSvc, "repoPath", ioRepo.toString());
-        ioGitSvc.init();
-        Files.createDirectories(ioRepo.resolve("bad-patient.md"));
-        Assertions.assertThrows(RuntimeException.class,
-                () -> ioGitSvc.commitJournalEntryWithHash("bad-patient", "c", "m", "a", "main"));
-        ioGitSvc.close();
-
-        // 2. getCommitHistory null fullMessage, null authorIdent, plain commit msg, unclosed [Branch: (L645, L647, L650, L726)
+        // 1. getCommitHistory null fullMessage, null authorIdent, plain commit msg, unclosed [Branch:
         Path spyRepo = Files.createTempDirectory("jgit-spy-repo");
         JournalGitService realGitSvc = new JournalGitService();
         ReflectionTestUtils.setField(realGitSvc, "repoPath", spyRepo.toString());
@@ -825,13 +827,16 @@ public class JournalServiceTest {
 
         JournalGitService spyGitSvc = new JournalGitService();
         ReflectionTestUtils.setField(spyGitSvc, "repoPath", spyRepo.toString());
-        org.eclipse.jgit.api.Git mockGit = Mockito.mock(org.eclipse.jgit.api.Git.class);
-        org.eclipse.jgit.api.LogCommand mockLog = Mockito.mock(org.eclipse.jgit.api.LogCommand.class);
-        Mockito.when(mockGit.log()).thenReturn(mockLog);
-        Mockito.when(mockLog.addPath(patientSpyId + ".md")).thenReturn(mockLog);
-        Mockito.when(mockLog.call()).thenReturn(List.of(cNullMsg, cNullAuthorBooking, cPlainMsg, cUnclosed));
-        Mockito.when(mockGit.getRepository()).thenReturn(realGit.getRepository());
-        ReflectionTestUtils.setField(spyGitSvc, "git", mockGit);
+        com.platform.core.GitBranchStorage mockBranchStorage = Mockito.mock(com.platform.core.GitBranchStorage.class);
+        Mockito.when(mockBranchStorage.readBranchCommits(any(), Mockito.eq(patientSpyId + ".md"), any()))
+                .thenReturn(List.of(
+                        new com.platform.core.GitBranchStorage.BranchCommit("main", cNullMsg, "Snapshot body"),
+                        new com.platform.core.GitBranchStorage.BranchCommit("main", cNullAuthorBooking, "Snapshot body"),
+                        new com.platform.core.GitBranchStorage.BranchCommit("main", cPlainMsg, "Snapshot body"),
+                        new com.platform.core.GitBranchStorage.BranchCommit("main", cUnclosed, "Snapshot body")
+                ));
+        ReflectionTestUtils.setField(spyGitSvc, "branchStorage", mockBranchStorage);
+        ReflectionTestUtils.setField(spyGitSvc, "git", realGit);
 
         List<Map<String, String>> spyHistory = spyGitSvc.getCommitHistory(patientSpyId, true, null);
         Assertions.assertEquals(3, spyHistory.size());

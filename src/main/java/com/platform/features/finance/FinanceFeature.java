@@ -3,6 +3,8 @@ package com.platform.features.finance;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.platform.core.BaseDomainCore.ErrorCode;
 import com.platform.core.BaseDomainCore.HasId;
+import com.platform.core.GitBranchStorage;
+import com.platform.core.GitBranchStorage.BranchCommit;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import jakarta.annotation.PostConstruct;
@@ -496,32 +498,25 @@ public final class FinanceFeature {
     @Service
     public static class FinanceGitService {
 
+        public static final String GENERAL_LEDGER_BRANCH = "general-ledger";
+        public static final String CLIENT_BRANCH_PREFIX = "clients/";
+
         @Value("${finance.git.repo-path:./finance-repo}")
         private String repoPath;
 
         private Git git;
+        private final GitBranchStorage branchStorage = new GitBranchStorage();
 
         @PostConstruct
-        public synchronized void init() {
+        public void init() {
             try {
-                File repoDir = new File(repoPath);
-                File gitDir = new File(repoDir, ".git");
-                if (!gitDir.exists()) {
-                    Files.createDirectories(Path.of(repoPath));
-                    git = Git.init().setDirectory(repoDir).call();
-                } else {
-                    Repository repository = new FileRepositoryBuilder()
-                            .setGitDir(gitDir)
-                            .readEnvironment()
-                            .build();
-                    git = new Git(repository);
-                }
+                git = branchStorage.initRepository(repoPath);
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to initialize finance Git repository", e);
             }
         }
 
-        public synchronized String commitFinancialVoucher(
+        public String commitFinancialVoucher(
                 UUID clientUuid,
                 String voucherType,
                 String summaryLine,
@@ -532,11 +527,7 @@ public final class FinanceFeature {
             try {
                 String clientRelPath = "clients/" + clientUuid + "/ledger.md";
                 String glRelPath = "general-ledger/clinic-gl.md";
-
-                File clientFile = new File(repoPath, clientRelPath);
-                File glFile = new File(repoPath, glRelPath);
-                Files.createDirectories(clientFile.getParentFile().toPath());
-                Files.createDirectories(glFile.getParentFile().toPath());
+                String clientBranch = CLIENT_BRANCH_PREFIX + clientUuid;
 
                 String refSuffix = (referenceHash != null && !referenceHash.isBlank())
                         ? " (Ref: #" + referenceHash + ")"
@@ -548,64 +539,61 @@ public final class FinanceFeature {
                         + "- **Klient UUID:** `" + clientUuid + "`\n"
                         + markdownBlock + "\n\n";
 
-                Files.writeString(
-                        clientFile.toPath(),
-                        formattedEntry,
-                        StandardCharsets.UTF_8,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND
-                );
-                Files.writeString(
-                        glFile.toPath(),
-                        formattedEntry,
-                        StandardCharsets.UTF_8,
-                        StandardOpenOption.CREATE,
-                        StandardOpenOption.APPEND
+                // 1. Commit isolated client ledger onto real per-client Git branch refs/heads/clients/<uuid>
+                branchStorage.appendAndCommit(
+                        git,
+                        clientBranch,
+                        Map.of(clientRelPath, formattedEntry),
+                        authorName,
+                        "finance-audit@platform.local",
+                        commitMessage
                 );
 
-                git.add()
-                        .addFilepattern(clientRelPath)
-                        .addFilepattern(glRelPath)
-                        .call();
-
-                RevCommit commit = git.commit()
-                        .setSign(false)
-                        .setAuthor(authorName, "finance-audit@platform.local")
-                        .setMessage(commitMessage)
-                        .call();
-
-                return commit.getName().substring(0, 8);
+                // 2. Commit general ledger entry onto real Git branch refs/heads/general-ledger
+                return branchStorage.appendAndCommit(
+                        git,
+                        GENERAL_LEDGER_BRANCH,
+                        Map.of(glRelPath, formattedEntry, clientRelPath, formattedEntry),
+                        authorName,
+                        "finance-audit@platform.local",
+                        commitMessage
+                );
             } catch (Exception e) {
                 throw new IllegalStateException("Failed to commit financial voucher to JGit", e);
             }
         }
 
-        public synchronized List<Map<String, String>> getClientFinanceHistory(UUID clientUuid) {
-            String clientRelPath = "clients/" + clientUuid + "/ledger.md";
-            return readFileCommitHistory(clientRelPath);
-        }
-
-        public synchronized List<Map<String, String>> getGeneralLedgerHistory() {
-            return readFileCommitHistory("general-ledger/clinic-gl.md");
-        }
-
-        private List<Map<String, String>> readFileCommitHistory(String relativePath) {
-            List<Map<String, String>> history = new ArrayList<>();
-            File targetFile = new File(repoPath, relativePath);
-            if (!targetFile.exists()) {
-                return history;
-            }
+        public List<String> listBranches() {
             try {
-                Iterable<RevCommit> commits = git.log().addPath(relativePath).call();
-                Repository repository = git.getRepository();
-                for (RevCommit commit : commits) {
+                return branchStorage.listBranches(git);
+            } catch (Exception e) {
+                throw new IllegalStateException("Failed to list finance Git branches", e);
+            }
+        }
+
+        public List<Map<String, String>> getClientFinanceHistory(UUID clientUuid) {
+            String clientRelPath = "clients/" + clientUuid + "/ledger.md";
+            return readBranchHistory(CLIENT_BRANCH_PREFIX + clientUuid, clientRelPath);
+        }
+
+        public List<Map<String, String>> getGeneralLedgerHistory() {
+            return readBranchHistory(GENERAL_LEDGER_BRANCH, "general-ledger/clinic-gl.md");
+        }
+
+        private List<Map<String, String>> readBranchHistory(String branch, String relativePath) {
+            try {
+                List<BranchCommit> commits = branchStorage.readBranchCommits(git, relativePath, List.of(branch));
+                List<Map<String, String>> history = new ArrayList<>();
+                for (BranchCommit record : commits) {
+                    RevCommit commit = record.commit();
                     Map<String, String> item = new LinkedHashMap<>();
                     item.put("commitHash", commit.getName().substring(0, 8));
                     item.put("fullHash", commit.getName());
+                    item.put("branch", record.branch());
                     item.put("message", commit.getFullMessage());
                     item.put("author", commit.getAuthorIdent().getName());
                     item.put("timestamp", Instant.ofEpochSecond(commit.getCommitTime()).toString());
-                    item.put("snapshot", readBlobAtCommit(repository, commit, relativePath));
+                    item.put("snapshot", record.snapshot());
                     history.add(item);
                 }
                 return history;
@@ -614,7 +602,7 @@ public final class FinanceFeature {
             }
         }
 
-        public synchronized Map<String, Object> getCommitSnapshot(String commitHashPrefix) {
+        public Map<String, Object> getCommitSnapshot(String commitHashPrefix) {
             try {
                 Repository repository = git.getRepository();
                 ObjectId resolved = repository.resolve(commitHashPrefix);
@@ -626,6 +614,7 @@ public final class FinanceFeature {
                     Map<String, Object> result = new LinkedHashMap<>();
                     result.put("commitHash", commit.getName().substring(0, 8));
                     result.put("fullHash", commit.getName());
+                    result.put("branch", GENERAL_LEDGER_BRANCH);
                     result.put("message", commit.getFullMessage());
                     result.put("author", commit.getAuthorIdent().getName());
                     result.put("timestamp", Instant.ofEpochSecond(commit.getCommitTime()).toString());
@@ -638,24 +627,12 @@ public final class FinanceFeature {
         }
 
         private String readBlobAtCommit(Repository repository, RevCommit commit, String relativePath) throws IOException {
-            try (TreeWalk treeWalk = new TreeWalk(repository)) {
-                treeWalk.addTree(commit.getTree());
-                treeWalk.setRecursive(true);
-                treeWalk.setFilter(PathFilter.create(relativePath));
-                if (treeWalk.next()) {
-                    ObjectId objectId = treeWalk.getObjectId(0);
-                    ObjectLoader loader = repository.open(objectId);
-                    return new String(loader.getBytes(), StandardCharsets.UTF_8);
-                }
-                return "";
-            }
+            return GitBranchStorage.readBlobAtCommit(repository, commit, relativePath);
         }
 
         @PreDestroy
-        public synchronized void close() {
-            if (git != null) {
-                git.close();
-            }
+        public void close() {
+            branchStorage.close(git);
         }
     }
 

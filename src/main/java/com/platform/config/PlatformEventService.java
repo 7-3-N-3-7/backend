@@ -1,6 +1,7 @@
 package com.platform.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,7 @@ public class PlatformEventService {
             @Autowired(required = false) ObjectMapper objectMapper
     ) {
         this.kafkaTemplate = kafkaTemplate;
-        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, ObjectMapper::new);
+        this.objectMapper = Objects.requireNonNullElseGet(objectMapper, JsonMapper::new);
     }
 
     public boolean isKafkaEnabled() {

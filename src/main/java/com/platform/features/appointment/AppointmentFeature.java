@@ -17,8 +17,9 @@ import ai.timefold.solver.core.api.solver.SolverFactory;
 import ai.timefold.solver.core.config.solver.SolverConfig;
 import ai.timefold.solver.core.config.solver.termination.TerminationConfig;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.platform.config.PlatformCacheService;
 import com.platform.config.PlatformEventService;
@@ -366,7 +367,7 @@ public final class AppointmentFeature {
         private static final int SLOT_STEP_MINUTES = 30;
         private static final int OUTSIDE_HOURS_START_MINUTE = 7 * 60;
         private static final int OUTSIDE_HOURS_END_MINUTE = 21 * 60;
-        private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+        private static final ObjectMapper OBJECT_MAPPER = new JsonMapper();
         private static final Pattern HOURS_RANGE_PATTERN = Pattern.compile("(\\d{2}:\\d{2})\\s*-\\s*(\\d{2}:\\d{2})");
 
         public record TimeWindowFact(@PlanningId String id, int startMinute, int endMinute) {
